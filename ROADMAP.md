@@ -190,6 +190,7 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
   - Stored as Swift data, not JSON: a resource file is fragile in the hand-built `.app`, and Swift data is checked by the compiler and tests.
 - [x] Patterns support `~`, `*`, globs (`*.photoslibrary`) and `**`; the most specific match wins (exact names beat globs). Items inside a known folder say so ("Inside: Xcode build data").
 - [x] **Info inspector** (⌘I or toolbar): sizes, dates (apps: when last opened), and the guide's card with safety badge, explanation, how to clear, and a Copy button for the command. MacDirStat never runs commands itself.
+- [x] **Shared space** card in the inspector: for an APFS clone or hard link, the other copies/names in the scan (click to select), how many are outside it, and what deleting just this vs all of them frees. Edited clones and folders explain why On Disk and Reclaimable differ. **Reclaimable** is now the default size.
 - [x] **Safety badges** on known items in the list (status colors, always with icon + label/tooltip).
 - [x] **Trash sheet:** "don't delete here" and "slow to get back" add warnings you must acknowledge; safe items get a green note.
 - [x] CLI: `--known <folder> [--min bytes]`.

@@ -495,6 +495,13 @@ final class AppModel {
         selectFromTreemap(node)
     }
 
+    /// Selects a node anywhere in the tree, zooming back out if it's outside the current view.
+    func reveal(_ node: FileNode) {
+        guard let root = scanRoot, node.isDescendant(of: root) else { return }
+        if let zoomRoot, !node.isDescendant(of: zoomRoot) { zoom(to: root) }
+        selectFromTreemap(node)
+    }
+
     // MARK: Inspect
 
     func toggleQuickLook() {

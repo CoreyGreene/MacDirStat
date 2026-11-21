@@ -36,6 +36,8 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     var isHardLinkDuplicate = false
     /// Shares blocks with other files (APFS clone or hard link).
     var sharesBlocks = false
+    /// The clone family or hard-link names this file belongs to, when the scan found them.
+    var sharingGroup: SharingGroup?
 
     func size(_ measure: SizeMeasure) -> Int64 {
         switch measure {

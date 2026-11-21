@@ -66,7 +66,12 @@ final class SharingTracker: @unchecked Sendable {
                     }
                 }
             }
-            for node in group.members { node.sharesBlocks = true }
+            let shared = SharingGroup(kind: key.isHardLink ? .hardLink : .clone, members: group.members,
+                                      totalMembers: group.expectedMembers, sharedBytes: group.sharedBytes)
+            for node in group.members {
+                node.sharesBlocks = true
+                node.sharingGroup = shared
+            }
             if group.members.count >= group.expectedMembers, group.members.count > 1,
                let folder = Self.lowestCommonAncestor(group.members) {
                 folder.reclaimableSize += group.sharedBytes
@@ -89,6 +94,31 @@ final class SharingTracker: @unchecked Sendable {
         }
         return chain[deepest]
     }
+}
+
+/// Files that share blocks, kept after the scan so the inspector can say who shares with whom.
+/// Holds its members weakly: each member holds the group, and the tree owns the members.
+final class SharingGroup: @unchecked Sendable {
+    enum Kind { case clone, hardLink }
+
+    let kind: Kind
+    /// Members on disk, including any outside the scanned folder (clone family size or link count).
+    let totalMembers: Int
+    /// Clones: the blocks the copies share. Hard links: the file's size (stored once for every name).
+    let sharedBytes: Int64
+    private let references: [Reference]
+
+    private struct Reference { weak var node: FileNode? }
+
+    init(kind: Kind, members: [FileNode], totalMembers: Int, sharedBytes: Int64) {
+        self.kind = kind
+        self.references = members.map { Reference(node: $0) }
+        self.totalMembers = max(totalMembers, members.count)
+        self.sharedBytes = sharedBytes
+    }
+
+    /// Members found by the scan that still exist in memory, in path order.
+    var members: [FileNode] { references.compactMap(\.node).sorted { $0.path < $1.path } }
 }
 
 /// APFS clone details. Reading a file's private size is costly when many threads do it at once, so the

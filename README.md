@@ -52,7 +52,7 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 - **What changed?** In the History panel, click "What changed since the last scan?" (or ⇄ on any snapshot). The **Changes** tab lists where things grew or shrank, and the treemap switches to **Growth** colors (red grew, blue shrank, orange new).
 - **Color** (toolbar): Type, **Age** (last modified) or **Last Used** (last read or written). Old items are the lightest blue.
 - **Big & Untouched** tab: large items nothing has used in months, as one row per stale folder or app. Apps count from when you last *opened* them. Select and Move to Trash from there.
-- **Info** (⌘I): details for the selected item and, for about 50 well-known space users (Xcode, caches, simulators, `node_modules`, models, Photos…), what it is, whether it's safe to delete, and the proper way to clean it up. Known items get a ✅ / ⚠️ / ⛔ badge in the list.
+- **Info** (⌘I): details for the selected item and, for about 50 well-known space users (Xcode, caches, simulators, `node_modules`, models, Photos…), what it is, whether it's safe to delete, and the proper way to clean it up. Known items get a ✅ / ⚠️ / ⛔ badge in the list. Clones and hard links get a **Shared space** card listing the other copies and what deleting one or all of them frees.
 - **Multi-select:** ⇧/⌘-click in the list, ⌘-click in the treemap. The status bar totals the selection.
 
 ## Code map
@@ -77,7 +77,8 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 | `Treemap/Lenses.swift` | Age / Last Used color scale, the Big & Untouched finder (apps by Spotlight's last-opened date), and how tiles are colored and dimmed. |
 | `Views/UntouchedView.swift` | The Big & Untouched tab. |
 | `Knowledge/KnowledgeBase.swift` | The built-in guide: known paths, safety levels, how to clear them; path pattern matching. |
-| `Views/InspectorView.swift` | The Info inspector, the guide's card, and list badges. |
+| `Views/InspectorView.swift` | The Info inspector, the guide's card, the shared-space card, and list badges. |
+| `Model/SharingSummary.swift` | What a file shares with clones or hard links, and what deleting frees. |
 | `Views/HistoryPanel.swift` | The History panel under the list. |
 | `Tests/MacDirStatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
