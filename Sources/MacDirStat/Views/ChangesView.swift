@@ -23,8 +23,10 @@ struct ChangesView: View {
                         .onTapGesture { model.reveal(node.change) }
                 }
                 .listStyle(.inset)
+                .frame(maxHeight: .infinity)
             }
         }
+        .frame(maxHeight: .infinity)
     }
 
     private func header(_ diff: SnapshotDiff) -> some View {

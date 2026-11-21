@@ -52,6 +52,7 @@ struct UntouchedView: View {
                              use: model.untouchedFilter.describeUse(node))
             }
             .listStyle(.inset)
+            .frame(maxHeight: .infinity)
             .contextMenu(forSelectionType: ObjectIdentifier.self) { picked in
                 let nodes = matches.filter { picked.contains($0.id) }
                 if !nodes.isEmpty { NodeMenu(nodes: nodes) }

@@ -60,6 +60,7 @@ struct SidebarView: View {
                         }
                     }
                     .listStyle(.inset)
+                    .frame(maxHeight: .infinity)
                     .contextMenu(forSelectionType: ObjectIdentifier.self) { ids in
                         let nodes = rows.filter { ids.contains($0.id) }.map(\.node)
                         if !nodes.isEmpty { NodeMenu(nodes: nodes) }

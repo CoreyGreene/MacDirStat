@@ -242,12 +242,19 @@ struct LegendBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        switch model.colorMode {
-        case .growth where model.comparison != nil: growthLegend
-        case .age: ageLegend("Last modified:")
-        case .lastUsed: ageLegend("Last used:")
-        default: typeLegend
+        // Scrolls sideways when the treemap pane is narrow, rather than cutting labels short.
+        ScrollView(.horizontal, showsIndicators: false) {
+            Group {
+                switch model.colorMode {
+                case .growth where model.comparison != nil: growthLegend
+                case .age: ageLegend("Last modified:")
+                case .lastUsed: ageLegend("Last used:")
+                default: typeLegend
+                }
+            }
+            .fixedSize()
         }
+        .frame(height: 24)
     }
 
     private func ageLegend(_ title: String) -> some View {

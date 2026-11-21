@@ -35,9 +35,11 @@ struct InspectorView: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: .infinity)
         } else {
             ContentUnavailableView("Nothing selected", systemImage: "info.circle",
                                    description: Text("Select a file or folder to see what it is and whether it's safe to delete."))
+                .frame(maxHeight: .infinity)
         }
     }
 

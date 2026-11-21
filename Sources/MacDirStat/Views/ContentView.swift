@@ -23,25 +23,30 @@ struct ContentView: View {
                     FullDiskAccessBanner()
                     DiskBarView()
                     Divider()
+                    // Every pane asks for all the height it can get; otherwise the split view shrinks to its
+                    // panes' minimum sizes and the list collapses.
                     HSplitView {
                         SidebarView()
-                            .frame(minWidth: 320, idealWidth: 440, maxWidth: 700)
+                            .frame(minWidth: 320, idealWidth: 440, maxWidth: 700, maxHeight: .infinity)
                         VStack(spacing: 0) {
                             BreadcrumbBar()
                             Divider()
                             TreemapView()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                             Divider()
                             LegendBar()
                         }
-                        .frame(minWidth: 400)
+                        .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
                         if showInspector {
                             InspectorView()
-                                .frame(minWidth: 260, idealWidth: 300, maxWidth: 440)
+                                .frame(minWidth: 260, idealWidth: 300, maxWidth: 440, maxHeight: .infinity)
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     Divider()
                     StatusBar()
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 0) {
                     FullDiskAccessBanner()
@@ -49,6 +54,7 @@ struct ContentView: View {
                     Divider()
                     EmptyStateView()
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .navigationTitle(model.isWholeDiskScan ? "Macintosh HD" : (model.scannedURL?.lastPathComponent ?? "MacDirStat"))
