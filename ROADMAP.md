@@ -109,11 +109,17 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
   - Tests use a fake Trash, plus one real Trash round trip that puts its file back.
   - I broke the size updates and the `/usr` block on purpose, and the tests caught both.
 
-### Session 3.2: Undo + inspection
-- [ ] **⌘Z undo:** move the item back from the Trash to its original path.
-- [ ] **Quick Look** on spacebar, and an **Open** action.
-- [ ] **Multi-select** in the list (⇧/⌘ click) with a running total in the status bar. (The cleanup code already handles several items; only the selection UI is missing.)
-- 🧭 **You decide:** allow "Delete Immediately" (skipping the Trash) behind a setting, or never?
+### Session 3.2: Undo + inspection ✅ (2026-11-21)
+- [x] **⌘Z undo / ⇧⌘Z redo** through the window's Edit menu ("Undo Move to Trash"). Puts items back at their original paths and back in the tree with their totals.
+  - Never overwrites: if something new is at the original spot, or the Trash was emptied, it says so and leaves things alone.
+  - A new scan clears old undo steps.
+- [x] **Quick Look** on spacebar (and in the right-click menu). **Open** with ⌘↓, or Open in Finder for folders.
+- [x] **Multi-select:** ⇧/⌘-click in the list, ⌘-click in the treemap (all selected blocks outlined).
+  - The status bar shows "N selected · X on disk · frees ~Y", with items inside a selected folder counted once.
+  - Right-click and ⌘⌫ act on the whole selection.
+- **Found along the way:** macOS only treats a step as Redo if it's registered *during* the undo. The first version registered it after the background restore finished, which would have silently broken ⇧⌘Z. Fixed by registering every step up front. The undo/redo test aborts if that's reverted.
+- **Result:** 50 tests, including a full ⌘Z → ⇧⌘Z → ⌘Z cycle through a real `UndoManager`, restoring out of a Trash inside the scan, refusing to overwrite, and an emptied Trash.
+- 🧭 **Open decision:** offer "Delete Immediately" (skip the Trash) behind a setting, or stay Trash-only? Currently Trash-only.
 
 ---
 
@@ -209,6 +215,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**You:** try Move to Trash on something you don't need, and check the sheet's numbers and warnings read right. Re-grant Full Disk Access first if macOS forgot it after the rebuild.
+**You:** try it in the app: Move to Trash → ⌘Z → ⇧⌘Z, spacebar Quick Look, ⇧/⌘-click multi-select. Then decide on "Delete Immediately". When Phase 3 feels right, merge `phase-3-cleanup` into `main`.
 
-**Then Phase 3, Session 3.2:** ⌘Z undo (put back from Trash), Quick Look on spacebar, multi-select. Includes the 🧭 decision on "Delete Immediately". Still on branch `phase-3-cleanup`.
+**Then Phase 4, Session 4.1: save scans to SQLite** (the groundwork for "what grew since last week?"). Start a `phase-4-history` branch.

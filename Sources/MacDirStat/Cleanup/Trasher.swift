@@ -15,14 +15,25 @@ struct SystemTrash: Trasher {
     }
 }
 
+/// One item that went to the Trash: enough to put it back.
+struct TrashRecord {
+    let node: FileNode
+    let originalPath: String
+    let originalName: String
+    /// Where it landed in the Trash (nil if the Trash didn't say, which makes it impossible to undo).
+    let trashedURL: URL?
+}
+
+struct CleanupFailure {
+    let path: String
+    let message: String
+}
+
 /// The outcome of moving a set of items to the Trash.
 struct CleanupResult {
-    struct Failure {
-        let path: String
-        let message: String
-    }
+    typealias Failure = CleanupFailure
 
-    var moved: [(original: String, trashed: URL?)] = []
+    var moved: [TrashRecord] = []
     var failures: [Failure] = []
     var bytesMoved: Int64 = 0
     var reclaimableMoved: Int64 = 0
@@ -54,7 +65,8 @@ enum Cleanup {
                    trashFolder.isDirectory, !trashFolder.unreadable {
                     TreeEditor.attach(node, to: trashFolder, as: trashedURL.lastPathComponent)
                 }
-                result.moved.append((path, trashedURL))
+                result.moved.append(TrashRecord(node: node, originalPath: path, originalName: sizes.name,
+                                                trashedURL: trashedURL))
                 result.bytesMoved += sizes.allocated
                 result.reclaimableMoved += sizes.reclaimable
                 result.sizesMayBeStale = result.sizesMayBeStale || stale
@@ -63,6 +75,66 @@ enum Cleanup {
             }
         }
         return result
+    }
+
+    /// The outcome of putting items back.
+    struct RestoreResult {
+        var restored: [TrashRecord] = []
+        var failures: [CleanupFailure] = []
+    }
+
+    /// Moves trashed items back to where they were and puts them back in the tree. Never overwrites:
+    /// if something new is at the original location, that item stays in the Trash.
+    @MainActor
+    static func restore(_ records: [TrashRecord], scanRoot: FileNode) async -> RestoreResult {
+        var result = RestoreResult()
+        for record in records {
+            let display = Firmlinks.shared.displayPath(record.originalPath)
+            guard let trashedURL = record.trashedURL else {
+                result.failures.append(.init(path: display, message: "The Trash didn't say where it put this item."))
+                continue
+            }
+            let original = URL(fileURLWithPath: record.originalPath)
+            let outcome: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
+                Result {
+                    let fm = FileManager.default
+                    guard fm.fileExists(atPath: trashedURL.path) else {
+                        throw RestoreError.goneFromTrash
+                    }
+                    guard !fm.fileExists(atPath: original.path) else { throw RestoreError.somethingInTheWay }
+                    guard fm.fileExists(atPath: original.deletingLastPathComponent().path) else {
+                        throw RestoreError.folderGone
+                    }
+                    try fm.moveItem(at: trashedURL, to: original)
+                }
+            }.value
+
+            switch outcome {
+            case .success:
+                if record.node.parent != nil { TreeEditor.detach(record.node) }
+                if let folder = TreeEditor.find((record.originalPath as NSString).deletingLastPathComponent, under: scanRoot) {
+                    TreeEditor.attach(record.node, to: folder, as: record.originalName)
+                } else {
+                    record.node.name = record.originalName
+                }
+                result.restored.append(record)
+            case let .failure(error):
+                result.failures.append(.init(path: display, message: (error as? RestoreError)?.message ?? describe(error)))
+            }
+        }
+        return result
+    }
+
+    enum RestoreError: Error {
+        case goneFromTrash, somethingInTheWay, folderGone
+
+        var message: String {
+            switch self {
+            case .goneFromTrash: "It's no longer in the Trash (the Trash may have been emptied)."
+            case .somethingInTheWay: "Something new is at its original location, so it was left in the Trash."
+            case .folderGone: "The folder it came from no longer exists, so it was left in the Trash."
+            }
+        }
     }
 
     private static func describe(_ error: Error) -> String {

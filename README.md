@@ -42,6 +42,8 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 - **Status bar:** totals, unreadable folders (click for the list and a Full Disk Access shortcut), hard links, iCloud-only files.
 
 - **Move to Trash…** (right-click, or ⌘⌫ on the selection): a confirmation sheet lists what goes, warns about risky spots (`~/Library`, iCloud Drive, git repos, apps, recent changes), refuses system and standard folders, and shows how much emptying the Trash would actually free. Nothing is ever deleted permanently; MacDirStat only moves things to the Trash.
+- **⌘Z** puts trashed items back (⇧⌘Z moves them again). **Spacebar** opens Quick Look; **⌘↓** opens the file.
+- **Multi-select:** ⇧/⌘-click in the list, ⌘-click in the treemap. The status bar totals the selection.
 
 ## Code map
 

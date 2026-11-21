@@ -1,8 +1,17 @@
+import QuickLook
 import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.undoManager) private var undoManager
     @State private var isDropTargeted = false
+
+    private var errorTitle: String {
+        let message = model.errorMessage ?? ""
+        if message.hasPrefix("Couldn't move") { return "Move to Trash" }
+        if message.hasPrefix("Couldn't put") { return "Undo Move to Trash" }
+        return "Scan failed"
+    }
 
     var body: some View {
         Group {
@@ -78,7 +87,10 @@ struct ContentView: View {
         .sheet(item: Binding(get: { model.pendingCleanup }, set: { model.pendingCleanup = $0 })) { plan in
             CleanupSheet(plan: plan)
         }
-        .alert(model.errorMessage?.hasPrefix("Couldn't move") == true ? "Move to Trash" : "Scan failed", isPresented: Binding(
+        .quickLookPreview(Binding(get: { model.quickLookURL }, set: { model.quickLookURL = $0 }))
+        .onAppear { model.undoManager = undoManager }
+        .onChange(of: undoManager) { model.undoManager = undoManager }
+        .alert(errorTitle, isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
         )) {
@@ -244,6 +256,13 @@ struct StatusBar: View {
                 }
                 Divider().frame(height: 12)
             }
+            if let selected = model.selectionSummary {
+                Label("\(selected.count) selected · \(formatBytes(selected.onDisk)) on disk · frees ~\(formatBytes(selected.reclaimable))",
+                      systemImage: "checklist")
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+                Divider().frame(height: 12)
+            }
             if let stats = model.stats, let root = model.scanRoot {
                 Text("\(stats.files.formatted()) files · \(stats.directories.formatted()) folders · "
                      + "\(formatBytes(root.allocatedSize)) on disk · \(formatBytes(root.reclaimableSize)) reclaimable · "
@@ -304,19 +323,39 @@ private struct UnreadableList: View {
 /// Right-click menu shared by the sidebar and the treemap.
 struct NodeMenu: View {
     @Environment(AppModel.self) private var model
-    let node: FileNode
+    let nodes: [FileNode]
+
+    init(nodes: [FileNode]) { self.nodes = nodes }
+    init(node: FileNode) { self.nodes = [node] }
 
     var body: some View {
-        Button("Reveal in Finder") { model.revealInFinder(node) }
-        Button("Copy Path") { model.copyPath(node) }
-        if node.isDirectory {
+        if nodes.count == 1, let node = nodes.first {
+            Button(node.isDirectory ? "Open in Finder" : "Open") { model.open(file: node) }
+            if !node.isDirectory {
+                Button("Quick Look") { model.selection = node; model.toggleQuickLook() }
+            }
+            Button("Reveal in Finder") { model.revealInFinder(node) }
+            Button("Copy Path") { model.copyPath(node) }
+            if node.isDirectory {
+                Divider()
+                Button("Zoom In") { model.zoom(to: node) }
+                    .disabled(node.children.isEmpty)
+                Button("Scan This Folder Only") { model.scan(URL(fileURLWithPath: node.path)) }
+            }
             Divider()
-            Button("Zoom In") { model.zoom(to: node) }
-                .disabled(node.children.isEmpty)
-            Button("Scan This Folder Only") { model.scan(URL(fileURLWithPath: node.path)) }
+            Button("Move to Trash…", role: .destructive) { model.requestTrash([node]) }
+                .disabled(model.isCleaning)
+        } else {
+            Button("Reveal \(nodes.count) Items in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting(nodes.map { URL(fileURLWithPath: $0.path) })
+            }
+            Button("Copy \(nodes.count) Paths") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(nodes.map(\.friendlyPath).joined(separator: "\n"), forType: .string)
+            }
+            Divider()
+            Button("Move \(nodes.count) Items to Trash…", role: .destructive) { model.requestTrash(nodes) }
+                .disabled(model.isCleaning)
         }
-        Divider()
-        Button("Move to Trash…", role: .destructive) { model.requestTrash([node]) }
-            .disabled(model.isCleaning)
     }
 }

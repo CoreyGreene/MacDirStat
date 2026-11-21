@@ -9,9 +9,17 @@ struct SidebarView: View {
         let rows = model.visibleRows()
         let measure = model.measure
         let total = max(model.zoomRoot?.size(measure) ?? 1, 1)
-        let selectionBinding = Binding<ObjectIdentifier?>(
-            get: { model.selection?.id },
-            set: { id in model.selection = id.flatMap { id in rows.first { $0.id == id }?.node } }
+        let nodeByID = Dictionary(rows.map { ($0.id, $0.node) }, uniquingKeysWith: { first, _ in first })
+        let selectionBinding = Binding<Set<ObjectIdentifier>>(
+            get: { Set(model.selectedNodes.map(\.id)) },
+            set: { ids in
+                // Keep the existing order (the last pick stays "primary"), then add new picks.
+                var nodes = model.selectedNodes.filter { ids.contains($0.id) }
+                for row in rows where ids.contains(row.id) && !nodes.contains(where: { $0 === row.node }) {
+                    nodes.append(row.node)
+                }
+                model.selectedNodes = nodes
+            }
         )
 
         VStack(spacing: 0) {
@@ -37,11 +45,10 @@ struct SidebarView: View {
                     }
                     .listStyle(.inset)
                     .contextMenu(forSelectionType: ObjectIdentifier.self) { ids in
-                        if let id = ids.first, let node = rows.first(where: { $0.id == id })?.node {
-                            NodeMenu(node: node)
-                        }
+                        let nodes = rows.filter { ids.contains($0.id) }.map(\.node)
+                        if !nodes.isEmpty { NodeMenu(nodes: nodes) }
                     } primaryAction: { ids in
-                        if let id = ids.first, let node = rows.first(where: { $0.id == id })?.node {
+                        if ids.count == 1, let id = ids.first, let node = nodeByID[id] {
                             model.open(node)
                         }
                     }

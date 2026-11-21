@@ -54,11 +54,18 @@ struct MacDirStatApp: App {
                     .disabled(model.scannedURL == nil || model.isScanning)
             }
             CommandGroup(after: .pasteboard) {
-                Button("Move to Trash…") {
-                    if let selection = model.selection { model.requestTrash([selection]) }
+                Button(model.selectedNodes.count > 1 ? "Move \(model.selectedNodes.count) Items to Trash…" : "Move to Trash…") {
+                    model.requestTrash(model.selectedNodes)
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(model.selection == nil || model.isCleaning)
+                .disabled(model.selectedNodes.isEmpty || model.isCleaning)
+                Divider()
+                Button("Quick Look") { model.toggleQuickLook() }
+                    .keyboardShortcut(.space, modifiers: [])
+                    .disabled(model.selection == nil && model.quickLookURL == nil)
+                Button("Open") { if let node = model.selection { model.open(file: node) } }
+                    .keyboardShortcut(.downArrow, modifiers: .command)
+                    .disabled(model.selection == nil)
             }
             CommandMenu("Go") {
                 Button("Enclosing Folder") { model.zoomOut() }

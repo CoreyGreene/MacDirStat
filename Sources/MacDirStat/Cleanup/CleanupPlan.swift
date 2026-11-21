@@ -19,6 +19,16 @@ struct CleanupPlan: Identifiable {
     let items: [Item]
     let blocked: [Blocked]
 
+    /// The selected nodes that aren't inside another selected node.
+    static func topLevel(_ nodes: [FileNode]) -> [FileNode] {
+        var unique: [FileNode] = []
+        for node in nodes where !unique.contains(where: { $0 === node }) {
+            let coveredByAnother = nodes.contains { other in other !== node && node.isDescendant(of: other) }
+            if !coveredByAnother { unique.append(node) }
+        }
+        return unique
+    }
+
     var onDisk: Int64 { items.reduce(0) { $0 + $1.node.allocatedSize } }
     /// What emptying the Trash would free. A lower bound: clones shared only *between* the selected items
     /// aren't added back.
@@ -29,11 +39,7 @@ struct CleanupPlan: Identifiable {
     /// Builds a plan from a selection. Items inside other selected items are dropped (they go with
     /// their folder).
     static func make(for nodes: [FileNode], scanRoot: FileNode?, policy: DeletionPolicy = DeletionPolicy()) -> CleanupPlan {
-        var unique: [FileNode] = []
-        for node in nodes where !unique.contains(where: { $0 === node }) {
-            let coveredByAnother = nodes.contains { other in other !== node && node.isDescendant(of: other) }
-            if !coveredByAnother { unique.append(node) }
-        }
+        let unique = topLevel(nodes)
         var items: [Item] = []
         var blocked: [Blocked] = []
         for node in unique {
@@ -56,8 +62,10 @@ enum TreeEditor {
         var reclaimable: Int64
         var logical: Int64
         var files: Int
+        var name: String
 
         init(of node: FileNode) {
+            name = node.name
             allocated = node.allocatedSize
             reclaimable = node.reclaimableSize
             logical = node.logicalSize
