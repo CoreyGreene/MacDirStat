@@ -71,6 +71,13 @@ final class AppModel {
     // History
     /// Saved scans of the current folder, newest first.
     private(set) var history: [ScanSnapshot] = []
+
+    // Comparison
+    private(set) var comparison: Comparison?
+    private(set) var isComparing = false
+    var colorMode: ColorMode = .type
+    enum SidebarTab: String { case files, changes }
+    var sidebarTab: SidebarTab = .files
     var saveScans: Bool = UserDefaults.standard.object(forKey: "saveScans") as? Bool ?? true {
         didSet { UserDefaults.standard.set(saveScans, forKey: "saveScans") }
     }
@@ -131,6 +138,9 @@ final class AppModel {
         expanded = []
         stats = nil
         history = []
+        comparison = nil
+        colorMode = .type
+        sidebarTab = .files
         errorMessage = nil
         cleanupMessage = nil
         sizesMayBeStale = false
@@ -424,6 +434,53 @@ final class AppModel {
         guard let store = historyStore else { return }
         try? store.delete(snapshotID: snapshot.id)
         history.removeAll { $0.id == snapshot.id }
+    }
+
+    // MARK: Comparing
+
+    /// Compares an earlier snapshot with the current scan (or with `newer`, another snapshot).
+    @discardableResult
+    func compare(with baseline: ScanSnapshot, newer: ScanSnapshot? = nil) -> Task<Void, Never>? {
+        guard let store = historyStore, let root = scanRoot else { return nil }
+        let measure = measure
+        let rootPath = root.friendlyPath
+        // The live side is copied now, on the main thread (the tree may change while we work).
+        let live = newer == nil ? HistoryStore.entries(from: store.capture(root: root, stats: stats ?? ScanStats())) : nil
+        isComparing = true
+        let task = Task {
+            let loaded = await Task.detached(priority: .userInitiated) {
+                ((try? store.entries(of: baseline.id)) ?? [:], newer.flatMap { try? store.entries(of: $0.id) })
+            }.value
+            guard scanRoot === root, root.friendlyPath == rootPath else { isComparing = false; return }
+            comparison = Comparison.make(baseline: baseline, newer: newer, before: loaded.0,
+                                         after: loaded.1 ?? live ?? [:], root: root, measure: measure)
+            colorMode = .growth
+            sidebarTab = .changes
+            isComparing = false
+            treeVersion += 1
+        }
+        pendingWork = task
+        return task
+    }
+
+    /// Recomputes the comparison (e.g. after switching On Disk / Reclaimable / File Size).
+    func refreshComparison() {
+        guard let comparison else { return }
+        compare(with: comparison.baseline, newer: comparison.newer)
+    }
+
+    func endComparison() {
+        comparison = nil
+        colorMode = .type
+        sidebarTab = .files
+        treeVersion += 1
+    }
+
+    /// Selects the changed item in the tree, if it's still there.
+    func reveal(_ change: SnapshotDiff.Change) {
+        guard let root = scanRoot, let node = TreeEditor.find(change.path, under: root) else { return }
+        if let zoomRoot, !node.isDescendant(of: zoomRoot) { zoom(to: root) }
+        selectFromTreemap(node)
     }
 
     // MARK: Inspect

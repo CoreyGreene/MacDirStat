@@ -1,4 +1,5 @@
 import CoreGraphics
+import SwiftUI
 
 struct TreemapTile {
     enum Kind: Equatable {
@@ -142,14 +143,25 @@ final class TileSet {
     let tiles: [TreemapTile]
     let size: CGSize
     let measure: SizeMeasure
+    /// Per-tile colors for Growth mode (nil in Type mode).
+    let growthColors: [Color]?
+    let comparison: Comparison?
     private let indexByNode: [ObjectIdentifier: Int]
 
     static let empty = TileSet(tiles: [], size: .zero, measure: .onDisk)
 
-    init(tiles: [TreemapTile], size: CGSize, measure: SizeMeasure) {
+    init(tiles: [TreemapTile], size: CGSize, measure: SizeMeasure, comparison: Comparison? = nil) {
         self.tiles = tiles
         self.size = size
         self.measure = measure
+        self.comparison = comparison
+        growthColors = comparison.map { comparison in
+            tiles.map { tile in
+                if case .folder = tile.kind { return .clear }
+                let found = comparison.changeAndSource(for: tile.node)
+                return GrowthPalette.color(for: found?.change, own: found?.own ?? true)
+            }
+        }
         var index: [ObjectIdentifier: Int] = [:]
         index.reserveCapacity(tiles.count)
         for (i, tile) in tiles.enumerated() {
@@ -159,10 +171,10 @@ final class TileSet {
         indexByNode = index
     }
 
-    convenience init(root: FileNode, size: CGSize, measure: SizeMeasure = .onDisk) {
+    convenience init(root: FileNode, size: CGSize, measure: SizeMeasure = .onDisk, comparison: Comparison? = nil) {
         guard size.width >= 2, size.height >= 2 else { self.init(tiles: [], size: size, measure: measure); return }
         self.init(tiles: TreemapLayout.tiles(for: root, in: CGRect(origin: .zero, size: size), measure: measure),
-                  size: size, measure: measure)
+                  size: size, measure: measure, comparison: comparison)
     }
 
     /// The deepest tile under `point`.

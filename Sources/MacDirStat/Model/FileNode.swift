@@ -95,6 +95,20 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 }
 
+/// How treemap blocks are colored.
+enum ColorMode: String, CaseIterable, Identifiable {
+    case type, growth
+    var id: String { rawValue }
+    var label: String { self == .type ? "Type" : "Growth" }
+}
+
+extension SnapshotEntry {
+    init(_ node: FileNode) {
+        self.init(isDirectory: node.isDirectory, onDisk: node.allocatedSize, reclaimable: node.reclaimableSize,
+                  logical: node.logicalSize, files: node.fileCount, modified: node.modified)
+    }
+}
+
 /// Which size the list and treemap show.
 enum SizeMeasure: String, CaseIterable, Identifiable {
     case onDisk, reclaimable, logical

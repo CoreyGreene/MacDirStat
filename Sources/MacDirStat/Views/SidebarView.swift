@@ -22,7 +22,21 @@ struct SidebarView: View {
             }
         )
 
+        @Bindable var bindable = model
         VStack(spacing: 0) {
+            if model.comparison != nil {
+                Picker("Sidebar", selection: $bindable.sidebarTab) {
+                    Text("Files").tag(AppModel.SidebarTab.files)
+                    Text("Changes").tag(AppModel.SidebarTab.changes)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(8)
+                Divider()
+            }
+            if model.sidebarTab == .changes, let comparison = model.comparison {
+                ChangesView(comparison: comparison)
+            } else {
             SidebarHeader()
             Divider()
             if let zoomRoot = model.zoomRoot, zoomRoot.unreadable, zoomRoot.children.isEmpty {
@@ -62,6 +76,7 @@ struct SidebarView: View {
                 Divider()
                 HistoryPanel()
                 }
+            }
             }
         }
     }

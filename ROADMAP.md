@@ -139,10 +139,22 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
   - Saving takes 0.17 s; loading takes **0.014 s** (target: under 1 s).
   - 58 tests: what's kept, shared paths, per-folder history, delete (incl. orphaned paths), reopening, and model save/list with saving on and off.
 
-### Session 4.2: Diff view
-- [ ] **Compare** any two scans: a list of what grew or shrank, sorted by change, with +/− bars.
-- [ ] **Treemap growth mode:** color blocks by change (red = grew, blue = shrank, gray = same) instead of by type.
-- [ ] **New / deleted** badges.
+### Session 4.2: Diff view ✅ (2026-11-21)
+- [x] **Compare** the current scan with any saved snapshot (⇄ button or right-click in History, or "What changed since the last scan?"), or two snapshots with each other.
+- [x] **Changes tab** in the sidebar.
+  - Lists only the **top-most place each change happened**: a chain of folders that grew because of one subfolder collapses to that subfolder, and a new folder is listed once, not with everything inside it.
+  - Rows expand to their breakdown and show before → after with **NEW / GONE** badges. Click to find the item in the tree.
+  - Follows the On Disk / Reclaimable / File Size switch.
+- [x] **Growth** color mode for the treemap (toolbar switch, on automatically when comparing): red grew, blue shrank, orange new, gray unchanged.
+  - Blocks without data borrow their color from the nearest changed folder, scaled to that folder's size, so a small change in a huge folder stays gray.
+- [x] Live comparisons read items that dropped under the 1 MB snapshot threshold from the tree, so they count as "shrank", not "gone".
+- [x] CLI: `--compare <folder> [--png out.png] [--save]` compares a fresh scan with the folder's newest snapshot.
+- **Found along the way:**
+  - The first list was a wall of rows (476 for one benchmark run), so I redesigned it as top-most places with expandable breakdowns: **20 rows**.
+  - Whole-disk scans mix `/System/Volumes/Data` with `/Users/…` paths. That broke nested-row hiding and would have left the whole-disk Growth treemap gray. Fixed, and covered by a test.
+  - The first Growth render tinted everything red, because it borrowed the root's change. Fixed.
+- **Real result** (whole disk, about an hour apart): **+4.89 GB** is one row, `model-bench/results/MiniMax-M2.7…/20261121-101927`. It expands to two new benchmark tests, each a 2.44 GB clone of the game.
+- 67 tests: diff rules, top-most and chain collapsing, whole-disk paths, measure choice, real before/after files (new / gone / shrank), snapshot-to-snapshot.
 
 ### Session 4.3: Lenses
 - [ ] Color-mode switcher: **Type · Growth · Age** (last modified) **· Last opened**.
@@ -222,6 +234,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**Phase 4, Session 4.2: diff view.** Compare any two snapshots (or the current scan against one): what grew or shrank, sorted by change, plus a treemap "Growth" color mode and New/Deleted badges. Still on branch `phase-4-history`.
+**You:** in the app, rescan a folder you scanned earlier and click **"What changed since the last scan?"** in the History panel.
 
-To have something to compare, scan a folder now and again in a day or two.
+**Then Phase 4, Session 4.3: lenses.** Color by Age (last modified) and Last opened, plus a "big and untouched" filter. Still on branch `phase-4-history`.

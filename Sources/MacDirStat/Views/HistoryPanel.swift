@@ -11,6 +11,15 @@ struct HistoryPanel: View {
 
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 6) {
+                if history.count > 1, model.comparison == nil {
+                    Button {
+                        model.compare(with: history[1])
+                    } label: {
+                        Label("What changed since the last scan?", systemImage: "arrow.left.arrow.right")
+                    }
+                    .controlSize(.small)
+                    .disabled(model.isComparing)
+                }
                 if history.count <= 1 {
                     Text(model.saveScans
                          ? "Each scan of this folder is saved. Scan it again later to see how it changed."
@@ -25,8 +34,17 @@ struct HistoryPanel: View {
                             ForEach(Array(history.enumerated()), id: \.element.id) { index, snapshot in
                                 let older = index + 1 < history.count ? history[index + 1] : nil
                                 SnapshotRow(snapshot: snapshot, change: older.map { snapshot.onDisk - $0.onDisk },
-                                            isCurrent: index == 0)
+                                            isCurrent: index == 0,
+                                            isBaseline: model.comparison?.baseline.id == snapshot.id,
+                                            compare: index == 0 ? nil : { model.compare(with: snapshot) })
                                     .contextMenu {
+                                        if index > 0 {
+                                            Button("Compare with Current Scan") { model.compare(with: snapshot) }
+                                        }
+                                        if let older {
+                                            Button("Compare with the Scan Before It") { model.compare(with: older, newer: snapshot) }
+                                        }
+                                        Divider()
                                         Button("Delete This Snapshot", role: .destructive) { model.deleteSnapshot(snapshot) }
                                     }
                             }
@@ -59,12 +77,20 @@ private struct SnapshotRow: View {
     let snapshot: ScanSnapshot
     let change: Int64?
     let isCurrent: Bool
+    var isBaseline = false
+    var compare: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
             Text(snapshot.date.formatted(.relative(presentation: .named)))
                 .help(snapshot.date.formatted(date: .complete, time: .standard))
             if isCurrent { Text("this scan").font(.caption2).foregroundStyle(.secondary) }
+            if isBaseline { Text("comparing").font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor) }
+            if let compare, !isBaseline {
+                Button(action: compare) { Image(systemName: "arrow.left.arrow.right") }
+                    .buttonStyle(.borderless)
+                    .help("Compare this scan with the current one")
+            }
             Spacer()
             if let change {
                 Text(Self.describe(change))

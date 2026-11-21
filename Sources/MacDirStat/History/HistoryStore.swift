@@ -132,6 +132,17 @@ final class HistoryStore: @unchecked Sendable {
                        reclaimable: root.reclaimableSize, logical: root.logicalSize, rows: rows)
     }
 
+    /// A capture as path → entry, the same shape `entries(of:)` returns, for comparing with the live scan.
+    static func entries(from capture: Capture) -> [String: SnapshotEntry] {
+        var result: [String: SnapshotEntry] = [:]
+        result.reserveCapacity(capture.rows.count)
+        for row in capture.rows {
+            result[row.path] = SnapshotEntry(isDirectory: row.isDirectory, onDisk: row.onDisk, reclaimable: row.reclaimable,
+                                             logical: row.logical, files: row.files, modified: row.modified)
+        }
+        return result
+    }
+
     /// Saves a finished scan straight from the tree (tests, command line).
     @discardableResult
     func save(root: FileNode, stats: ScanStats, date: Date = Date()) throws -> ScanSnapshot {

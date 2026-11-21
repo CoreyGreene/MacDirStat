@@ -13,7 +13,15 @@ struct TreemapBaseLayer: View, Equatable {
 
     var body: some View {
         Canvas(rendersAsynchronously: asynchronous) { context, _ in
-            for tile in tileSet.tiles {
+            for (index, tile) in tileSet.tiles.enumerated() {
+                if let growth = tileSet.growthColors {
+                    if case .folder = tile.kind {
+                        context.fill(Path(tile.rect), with: .color(Self.background))
+                    } else {
+                        shade(tile.rect, growth[index], in: &context)
+                    }
+                    continue
+                }
                 switch tile.kind {
                 case .folder:
                     context.fill(Path(tile.rect), with: .color(Self.background))
@@ -95,6 +103,7 @@ struct TreemapView: View {
         let root: ObjectIdentifier?
         let measure: SizeMeasure
         let treeVersion: Int
+        let comparison: UUID?
     }
 
     var body: some View {
@@ -132,16 +141,19 @@ struct TreemapView: View {
                     }
                 }
                 .task(id: LayoutKey(size: geometry.size, root: model.zoomRoot?.id, measure: model.measure,
-                                    treeVersion: model.treeVersion)) {
+                                    treeVersion: model.treeVersion,
+                                    comparison: model.colorMode == .growth ? model.comparison?.id : nil)) {
                     hoverTile = nil
                     if let root = model.zoomRoot {
-                        tileSet = TileSet(root: root, size: geometry.size, measure: model.measure)
+                        tileSet = TileSet(root: root, size: geometry.size, measure: model.measure,
+                                          comparison: model.colorMode == .growth ? model.comparison : nil)
                     } else {
                         tileSet = .empty
                     }
                 }
             }
-            HoverInfoBar(tile: hoverTile, total: model.zoomRoot?.size(model.measure) ?? 0, measure: model.measure)
+            HoverInfoBar(tile: hoverTile, total: model.zoomRoot?.size(model.measure) ?? 0, measure: model.measure,
+                         comparison: model.colorMode == .growth ? model.comparison : nil)
         }
     }
 }
@@ -150,6 +162,7 @@ private struct HoverInfoBar: View {
     let tile: TreemapTile?
     let total: Int64
     let measure: SizeMeasure
+    let comparison: Comparison?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -162,7 +175,15 @@ private struct HoverInfoBar: View {
                     Text((Double(bytes) / Double(total)).formatted(.percent.precision(.fractionLength(1))))
                         .monospacedDigit().foregroundStyle(.secondary)
                 }
-                if tile.kind == .file, tile.node.isCloudPlaceholder {
+                if let comparison, let change = comparison.change(for: tile.node) {
+                    let delta = change.delta
+                    Text(delta == 0 ? "no change" : (delta > 0 ? "+" : "−") + formatBytes(abs(delta)))
+                        .foregroundStyle(delta > 0 ? GrowthPalette.grew : delta < 0 ? GrowthPalette.shrank : .secondary)
+                        .monospacedDigit()
+                    if comparison.changeByNode[tile.node.id] == nil {
+                        Text("in \((change.path as NSString).lastPathComponent)").foregroundStyle(.secondary)
+                    }
+                } else if tile.kind == .file, tile.node.isCloudPlaceholder {
                     Label("iCloud only", systemImage: "icloud").foregroundStyle(.secondary)
                 } else if tile.kind == .file, tile.node.sharesBlocks, measure != .reclaimable {
                     Label("\(formatBytes(tile.node.reclaimableSize)) reclaimable", systemImage: "square.on.square.dashed")
@@ -196,7 +217,35 @@ private struct HoverInfoBar: View {
 }
 
 struct LegendBar: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
+        if model.colorMode == .growth, model.comparison != nil {
+            growthLegend
+        } else {
+            typeLegend
+        }
+    }
+
+    private var growthLegend: some View {
+        HStack(spacing: 14) {
+            ForEach([("Grew", GrowthPalette.grew), ("Shrank", GrowthPalette.shrank), ("New", GrowthPalette.new),
+                     ("No change, or under 1 MB", GrowthPalette.unchanged)], id: \.0) { label, color in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+                    Text(label)
+                }
+            }
+            Text("Brighter = bigger change for its size").foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .frame(height: 24)
+    }
+
+    private var typeLegend: some View {
         HStack(spacing: 14) {
             ForEach(FileCategory.legend) { category in
                 HStack(spacing: 4) {

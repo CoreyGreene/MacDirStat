@@ -87,6 +87,49 @@ enum CLI {
         }
     }
 
+    /// Scans `folder`, compares it with its newest saved snapshot, prints what changed, and optionally
+    /// renders the Growth treemap.
+    @MainActor
+    static func compare(_ rawPath: String, database: URL, png: String?, save: Bool) {
+        let path = (rawPath as NSString).expandingTildeInPath
+        do {
+            let store = try HistoryStore(url: database)
+            let (root, stats) = try DirectoryScanner().scan(path: path)
+            guard let baseline = try store.snapshots(of: root.friendlyPath).first else {
+                print("No saved snapshot of \(root.friendlyPath) yet. Run --scan \(rawPath) --save first.")
+                exit(1)
+            }
+            let comparison = Comparison.make(baseline: baseline, newer: nil, before: try store.entries(of: baseline.id),
+                                             after: HistoryStore.entries(from: store.capture(root: root, stats: stats)),
+                                             root: root, measure: .onDisk)
+            let diff = comparison.diff
+            print("\(root.friendlyPath) since \(baseline.date.formatted(date: .abbreviated, time: .standard)): "
+                  + "\(formatBytes(diff.total?.before ?? 0)) → \(formatBytes(diff.total?.after ?? 0))")
+            for change in diff.highlights.prefix(15) {
+                let delta = (change.delta >= 0 ? "+" : "−") + formatBytes(abs(change.delta))
+                let badge = change.kind == .new ? " [new]" : change.kind == .gone ? " [gone]" : ""
+                print("  " + delta.padding(toLength: 12, withPad: " ", startingAt: 0) + diff.relativePath(change.path) + badge)
+            }
+            if diff.highlights.count > 15 { print("  … \(diff.highlights.count - 15) more") }
+            if let png {
+                let size = CGSize(width: 1400, height: 900)
+                let view = TreemapBaseLayer(tileSet: TileSet(root: root, size: size, comparison: comparison), asynchronous: false)
+                    .frame(width: size.width, height: size.height)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.cgImage,
+                   let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                    try data.write(to: URL(fileURLWithPath: (png as NSString).expandingTildeInPath))
+                    print("Rendered Growth treemap → \(png)")
+                }
+            }
+            if save { try store.save(root: root, stats: stats) }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
     /// Lists saved snapshots (optionally of one folder) and times loading the newest.
     static func history(_ rawPath: String?, database: URL) {
         do {

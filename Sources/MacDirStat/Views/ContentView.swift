@@ -59,6 +59,16 @@ struct ContentView: View {
                 .pickerStyle(.segmented)
                 .help("What block and row sizes mean: On Disk (like du), Reclaimable (what deleting frees), File Size (like Finder)")
             }
+            if model.comparison != nil {
+                ToolbarItem {
+                    @Bindable var model = model
+                    Picker("Color", selection: $model.colorMode) {
+                        ForEach(ColorMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Color blocks by file type, or by how much they grew since the compared scan")
+                }
+            }
             ToolbarItemGroup {
                 LocationMenu()
                 Button {
@@ -89,6 +99,7 @@ struct ContentView: View {
         }
         .quickLookPreview(Binding(get: { model.quickLookURL }, set: { model.quickLookURL = $0 }))
         .onAppear { model.undoManager = undoManager }
+        .onChange(of: model.measure) { model.refreshComparison() }
         .onChange(of: undoManager) { model.undoManager = undoManager }
         .alert(errorTitle, isPresented: Binding(
             get: { model.errorMessage != nil },
