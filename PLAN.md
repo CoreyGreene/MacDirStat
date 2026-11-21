@@ -97,26 +97,15 @@ The goal is for our total to reconcile with `df` and Finder, with the difference
 
 **Phase 1: done (2026-11-21).** Folder picker (menu, ⌘O, drag-and-drop), size-sorted outline list, squarified treemap with hover, select and zoom, plus status bar. Totals match `du` exactly. See README.md.
 
-## Suggested build order
+## Build order
 
-1. **Scanner CLI**: walk a folder, print the top 20 largest folders. Check totals against `du -sh`. *(First session.)*
-2. **APFS correctness**: hard links, firmlinks, clones, physical vs logical size, iCloud placeholders. Reconcile with `df`.
-3. **Basic SwiftUI app**: folder picker, sidebar tree sorted by size.
-4. **Treemap view**: squarified layout drawn in `Canvas`, click to select, double-click to zoom.
-5. **Full Disk Access flow**: detection, onboarding screen, list of unreadable folders.
-6. **Safe delete**: Trash, protected paths, confirmation.
-7. **Saved scans + "What grew?" diff.**
-8. **"What is this?" knowledge base + developer junk finder.**
-9. **Performance pass**: Metal drawing, memory tuning, FSEvents live refresh.
-10. **Signing and notarization** (only if you want to share it).
-
-Each step is a good size for one session with spare usage.
+See **[ROADMAP.md](ROADMAP.md)** for the phases, the session-by-session checklists, and how each one is verified.
 
 ---
 
 ## Open decisions
 
 - Name (placeholder: Winderstat)
-- Minimum macOS version (suggest macOS 14+ for modern SwiftUI)
-- Personal-only (unsigned) or shareable (signed and notarized)?
-- Open source on GitHub?
+- ~~Minimum macOS version~~: macOS 15+ (developed on macOS 27)
+- Personal-only (unsigned) or shareable (signed and notarized)? Phase 8.
+- ~~GitHub~~: private repo at github.com/CoreyGreene/Winderstat. Public later, maybe.

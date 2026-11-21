@@ -1,6 +1,6 @@
 # Winderstat
 
-A native macOS disk-usage treemap, in the spirit of WinDirStat. Personal project. See [PLAN.md](PLAN.md) for the roadmap.
+A native macOS disk-usage treemap, in the spirit of WinDirStat. Personal project. See [ROADMAP.md](ROADMAP.md) for the phases and [PLAN.md](PLAN.md) for design notes.
 
 ## Run it
 

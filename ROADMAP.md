@@ -1,0 +1,171 @@
+# Winderstat Roadmap
+
+Each phase ends with something you can use, not just plumbing. Phases are split into **sessions**: chunks that fit in a spare-usage block at the end of a week. Each one is finished, tested and committed on its own.
+
+| Phase | Theme | You get | Sessions |
+|---|---|---|---|
+| 1 ✅ | Foundation | Pick a folder, see sizes, see a treemap | done |
+| 2 | Trustworthy numbers | Faster scans, honest APFS totals, whole-disk scan | 3 |
+| 3 | Safe cleanup | Delete from the app (to Trash), with undo | 2 |
+| 4 | Change over time | "What grew since last week?" | 3 |
+| 5 | Know what you're looking at | "What is this? Safe to delete?" and the dev junk finder | 3 |
+| 6 | Speed & polish | WinDirStat-style cushions, live updates, search | 3–4 |
+| 7 | Always-on | Menu bar mini-mode, low-space and growth alerts | 2 |
+| 8 | Share it (optional) | Signed app, real name, public repo | 2 |
+
+The order is deliberate: **2 before 3** because you shouldn't delete based on numbers you can't trust. **2 before 4** because comparing scans needs fast scans and stable data. **4 before 7** because alerts need history.
+
+---
+
+## How we work each session
+
+1. **Branch per phase:** `phase-2-numbers`, etc. Merge to `main` when the phase is done.
+2. **Start of session:** I read ROADMAP.md, note where we are, and tell you the plan for the session before writing code. You steer.
+3. **Verify, don't assume:** every change is checked with
+   - `swift test`: automated tests against a fixture folder (added in Phase 2),
+   - `--scan` checked against `du` / `df`,
+   - `--render` to a PNG for anything visual,
+   - you clicking through the real app (I can't screenshot the window from the terminal).
+4. **End of session:** commit, push, tick the box below, and write a "next up" line so the next session starts cold without re-explaining.
+
+Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my own.
+
+---
+
+## Phase 2: Trustworthy numbers
+
+**Goal:** the numbers are right on a real Mac, including the APFS cases, and a whole-disk scan is fast.
+
+### Session 2.1: Test harness + faster scanner
+- [ ] Add a `swift test` target with a **fixture builder**: it creates a temp folder with known contents (plain files, hard links, symlink loops, sparse files, `cp -c` APFS clones, compressed files, unreadable folders) and checks the scanner's results.
+- [ ] Switch the scanner to **`getattrlistbulk`**: one system call returns attributes for many entries at once, instead of one `fstatat` per file.
+- [ ] Scan sibling folders **in parallel** (a work-stealing pool across CPU cores).
+- [ ] Record modified and accessed dates per file (needed by Phases 4 and 6).
+- **Done when:** tests pass; `repos` still matches `du` exactly; the scan is ≥3× faster than Phase 1's 4.0 s.
+
+### Session 2.2: APFS honesty
+- [ ] **Clones:** read `ATTR_CMNEXT_PRIVATESIZE` (the bytes a file *doesn't* share with clones). Show "On disk" vs "Unique" (the space you'd actually get back by deleting).
+- [ ] **Compression:** show logical vs on-disk side by side (`/Applications` is 23.9 GB logical but 16.0 GB on disk).
+- [ ] **iCloud placeholders:** dimmed or hatched blocks in the treemap.
+- **Done when:** the fixture's clone pair shows full size each but tiny unique size; the UI explains the difference in a tooltip.
+
+### Session 2.3: Whole-disk scan + the honest disk bar
+- [ ] **Scan "Macintosh HD":** scan the Data volume and skip firmlinked duplicates, so nothing is counted twice.
+- [ ] **Disk bar** across the top: *files we scanned · unreadable · local snapshots (`tmutil listlocalsnapshots`) · purgeable · system volume · free*. It should add up to `df` totals, with the gaps named.
+- [ ] **Full Disk Access onboarding:** detect whether it's granted (try reading a known protected path), and show a one-time sheet with a button to the right settings pane.
+- **Done when:** a whole-disk scan's buckets add up to `df` within 1%, with every gap labeled.
+- 🧭 **You decide:** scan the whole disk by default on launch, or keep folder-first?
+
+---
+
+## Phase 3: Safe cleanup
+
+**Goal:** act on what you find, without ever losing something by accident.
+
+### Session 3.1: Move to Trash
+- [ ] Right-click → **Move to Trash** (single item or multi-select). Uses `FileManager.trashItem`, never a permanent delete.
+- [ ] **Confirmation sheet:** lists items and the total, and shows "Unique" space when clones are involved ("you'll get back 2.1 GB, not 8 GB").
+- [ ] **Guard rails:** block `/System`, `/usr`, `/bin` and SIP-protected paths. Extra warning for `~/Library`, app bundles and anything modified in the last 24 hours.
+- [ ] **Update in place:** subtract sizes up the tree and redraw, no rescan needed.
+- **Done when:** trashing a fixture file updates every ancestor's size correctly (test), and protected paths can't be trashed (test).
+
+### Session 3.2: Undo + inspection
+- [ ] **⌘Z undo:** move the item back from the Trash to its original path.
+- [ ] **Quick Look** on spacebar, and an **Open** action.
+- [ ] **Multi-select** in the list (⇧/⌘ click) with a running total in the status bar.
+- 🧭 **You decide:** allow "Delete Immediately" (skipping the Trash) behind a setting, or never?
+
+---
+
+## Phase 4: Change over time
+
+**Goal:** answer "where did my space go since last week?", the thing no existing tool does well.
+
+### Session 4.1: Save scans
+- [ ] Save each scan to **SQLite** in `~/Library/Application Support/Winderstat/`: folder sizes to a configurable depth, plus individual files over 50 MB, to keep it small.
+- [ ] **History** sidebar section: past scans of the current folder with date and total.
+- **Done when:** a whole-disk snapshot is under ~20 MB and loads in under a second.
+
+### Session 4.2: Diff view
+- [ ] **Compare** any two scans: a list of what grew or shrank, sorted by change, with +/− bars.
+- [ ] **Treemap growth mode:** color blocks by change (red = grew, blue = shrank, gray = same) instead of by type.
+- [ ] **New / deleted** badges.
+
+### Session 4.3: Lenses
+- [ ] Color-mode switcher: **Type · Growth · Age** (last modified) **· Last opened**.
+- [ ] "Big and untouched" filter: over N MB and not opened in N months.
+- 🧭 **You decide:** auto-scan on a schedule (needs Phase 7's background agent), or only when you open the app?
+
+---
+
+## Phase 5: Know what you're looking at
+
+**Goal:** turn "what is this 40 GB folder?" into a plain answer.
+
+### Session 5.1: Known-paths knowledge base
+- [ ] A bundled `known-paths.json`: pattern → name, explanation, safe-to-delete level (✅ safe / ⚠️ rebuilds slowly / ⛔ don't), and how to clear it properly.
+- [ ] Starter entries: Xcode DerivedData, Archives, simulator runtimes and devices; `~/Library/Caches`; Homebrew, npm, pip and uv caches; Docker.raw; iOS backups; Photos library; Mail and Messages attachments; **Hugging Face cache (`~/.cache/huggingface`), Ollama models, LM Studio models** (relevant to your model files).
+- [ ] An info panel for the selected item shows the explanation.
+
+### Session 5.2: Developer junk finder
+- [ ] One view that finds `node_modules`, `.venv`/`venv`, `target/`, `build/`, `dist/`, `.next/`, `DerivedData`, `.gradle`, `Pods` and `__pycache__` across a root (default `~/Documents/repos`).
+- [ ] Columns: project, kind, size, **last time the project was touched** (based on its git activity or source files). Sort by "big and stale".
+- [ ] Clean selected (Trash, using Phase 3).
+
+### Session 5.3: Duplicates + Ask Claude (optional)
+- [ ] **Duplicate finder:** group by size, then hash the first and last 64 KB, then do a full hash. Clones are flagged as *not* wasted.
+- [ ] **Ask Claude** (optional): right-click → "What is this?" sends **only the path, size and file names in the folder** (never contents) to the Claude API, using your own API key from Keychain.
+- 🧭 **You decide:** include Ask Claude at all? Which model / how much to spend per question?
+
+---
+
+## Phase 6: Speed & polish
+
+### Session 6.1: Real cushion shading
+- [ ] Van Wijk **cushion treemaps** (the actual WinDirStat look): the lighting is computed for every pixel on the GPU with a Metal shader (SwiftUI `.layerEffect` or an `MTKView`).
+- **Done when:** a 100k-tile treemap redraws at 60 fps while the window resizes.
+
+### Session 6.2: Memory + live updates
+- [ ] Compact tree storage (contiguous arrays instead of one object per file), targeting under 150 bytes per file. A 5M-file disk then fits in about 750 MB.
+- [ ] **FSEvents:** watch the scanned folder and rescan only the folders that changed, live.
+
+### Session 6.3: Find things
+- [ ] **Search / filter** box: name contains, extension, size above N, modified before date. Matches highlight in the treemap.
+- [ ] Click a legend entry to highlight all files of that type, plus an **extension table** (type, total size, count).
+- [ ] Export to CSV/JSON.
+
+### Session 6.4: Settings
+- [ ] Settings window: exclusion list, size units (decimal/binary), color palette, minimum tile size, history retention.
+
+---
+
+## Phase 7: Always-on
+
+### Session 7.1: Menu bar mini-mode
+- [ ] Menu bar item: a free-space ring and the top 5 growers since the last scan. Click to open the main window.
+- [ ] Optional **launch at login** (`SMAppService`).
+
+### Session 7.2: Alerts
+- [ ] Notify when free space drops below a threshold, or a folder grows more than N GB in a day ("`DerivedData` grew 12 GB today").
+- [ ] Light background re-scan on a schedule, low priority, only while plugged in.
+- 🧭 **You decide:** thresholds, and how chatty the notifications should be.
+
+---
+
+## Phase 8: Share it (optional)
+
+### Session 8.1: Make it real
+- [ ] 🧭 **Final name** and app icon.
+- [ ] Apple Developer ID ($99/yr), **signing + notarization** in `build-app.sh`, a DMG.
+- [ ] Sparkle for auto-updates.
+
+### Session 8.2: Open it up
+- [ ] License (MIT?), screenshots, and a public README.
+- [ ] Make the GitHub repo public, with a release built by GitHub Actions.
+- 🧭 **You decide:** free and open source, or a paid build?
+
+---
+
+## Next up
+
+**Phase 2, Session 2.1:** test harness and the `getattrlistbulk` scanner.
