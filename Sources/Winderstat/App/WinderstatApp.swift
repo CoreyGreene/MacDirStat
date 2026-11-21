@@ -1,0 +1,59 @@
+import AppKit
+import SwiftUI
+
+@main
+enum Main {
+    static func main() {
+        // Command-line modes, handy for checking numbers without the UI:
+        //   Winderstat --scan <folder>
+        //   Winderstat --render <folder> <output.png>
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
+            CLI.scan(args[i + 1])
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--render"), i + 2 < args.count {
+            MainActor.assumeIsolated { CLI.render(args[i + 1], to: args[i + 2]) }
+            exit(0)
+        }
+        WinderstatApp.main()
+    }
+}
+
+struct WinderstatApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        Window("Winderstat", id: "main") {
+            ContentView()
+                .environment(model)
+                .frame(minWidth: 900, minHeight: 560)
+        }
+        .defaultSize(width: 1320, height: 840)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open Folder…") { model.chooseFolder() }
+                    .keyboardShortcut("o")
+                Button("Rescan") { model.rescan() }
+                    .keyboardShortcut("r")
+                    .disabled(model.scannedURL == nil || model.isScanning)
+            }
+            CommandMenu("Go") {
+                Button("Enclosing Folder") { model.zoomOut() }
+                    .keyboardShortcut(.upArrow, modifiers: .command)
+                    .disabled(model.zoomRoot?.parent == nil)
+            }
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Needed when launched as a bare executable (swift run) rather than a .app bundle.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}

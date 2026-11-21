@@ -1,0 +1,152 @@
+import SwiftUI
+
+/// Everything in the zoomed folder, largest first, with expandable subfolders.
+struct SidebarView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let rows = model.visibleRows()
+        let total = max(model.zoomRoot?.allocatedSize ?? 1, 1)
+        let selectionBinding = Binding<ObjectIdentifier?>(
+            get: { model.selection?.id },
+            set: { id in model.selection = id.flatMap { id in rows.first { $0.id == id }?.node } }
+        )
+
+        VStack(spacing: 0) {
+            SidebarHeader()
+            Divider()
+            if let zoomRoot = model.zoomRoot, zoomRoot.unreadable, zoomRoot.children.isEmpty {
+                ContentUnavailableView {
+                    Label("Couldn't read this folder", systemImage: "lock.fill")
+                } description: {
+                    Text("macOS blocked access. Grant Full Disk Access in System Settings and rescan.")
+                } actions: {
+                    Button("Open Full Disk Access Settings") { model.openFullDiskAccessSettings() }
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    List(selection: selectionBinding) {
+                        ForEach(rows) { row in
+                            OutlineRowView(row: row, total: total,
+                                           isExpanded: model.expanded.contains(row.node.id)) {
+                                model.toggleExpanded(row.node)
+                            }
+                        }
+                    }
+                    .listStyle(.inset)
+                    .contextMenu(forSelectionType: ObjectIdentifier.self) { ids in
+                        if let id = ids.first, let node = rows.first(where: { $0.id == id })?.node {
+                            NodeMenu(node: node)
+                        }
+                    } primaryAction: { ids in
+                        if let id = ids.first, let node = rows.first(where: { $0.id == id })?.node {
+                            model.open(node)
+                        }
+                    }
+                    .onChange(of: model.revealToken) {
+                        if let selection = model.selection {
+                            withAnimation { proxy.scrollTo(selection.id, anchor: .center) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct SidebarHeader: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Name")
+            Spacer()
+            Text("Share").frame(width: 60 + 6 + 52, alignment: .trailing)
+            Text("Size").frame(width: 76, alignment: .trailing)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 34)
+        .padding(.trailing, 18)
+        .frame(height: 30)
+    }
+}
+
+struct OutlineRowView: View {
+    let row: OutlineRow
+    let total: Int64
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        let node = row.node
+        let fraction = Double(node.allocatedSize) / Double(total)
+
+        HStack(spacing: 6) {
+            Color.clear.frame(width: CGFloat(row.depth) * 14, height: 1)
+
+            if node.isDirectory, !node.children.isEmpty {
+                Button(action: toggle) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 12, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            } else {
+                Color.clear.frame(width: 12, height: 1)
+            }
+
+            Image(systemName: node.kind == .symlink ? "arrow.turn.up.right" : node.category.symbol)
+                .foregroundStyle(node.category.color)
+                .frame(width: 16)
+
+            Text(node.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            if node.unreadable {
+                Image(systemName: "lock.fill").foregroundStyle(.orange).help("Couldn't read this folder")
+            }
+            if node.isCloudPlaceholder {
+                Image(systemName: "icloud").foregroundStyle(.secondary).help("Stored in iCloud, not on this Mac")
+            }
+            if node.isHardLinkDuplicate {
+                Image(systemName: "link").foregroundStyle(.secondary).help("Hard link: its space is counted elsewhere")
+            }
+
+            Spacer(minLength: 8)
+
+            SizeBar(fraction: fraction, color: node.category.color)
+                .frame(width: 60, height: 6)
+            Text(fraction.formatted(.percent.precision(.fractionLength(1))))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .trailing)
+            Text(formatBytes(node.allocatedSize))
+                .monospacedDigit()
+                .frame(width: 76, alignment: .trailing)
+        }
+        .font(.callout)
+        .help(helpText(for: node))
+    }
+
+    private func helpText(for node: FileNode) -> String {
+        var lines = [node.path, "On disk: \(formatBytes(node.allocatedSize))", "Logical size: \(formatBytes(node.logicalSize))"]
+        if node.isDirectory { lines.append("\(node.fileCount.formatted()) files") }
+        return lines.joined(separator: "\n")
+    }
+}
+
+private struct SizeBar: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Capsule().fill(color).frame(width: max(2, geometry.size.width * min(1, fraction)))
+            }
+        }
+    }
+}

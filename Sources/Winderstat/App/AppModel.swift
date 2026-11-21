@@ -1,0 +1,213 @@
+import AppKit
+import SwiftUI
+
+struct QuickLocation: Identifiable {
+    let name: String
+    let symbol: String
+    let url: URL
+    var id: String { url.path }
+}
+
+struct OutlineRow: Identifiable {
+    let node: FileNode
+    let depth: Int
+    var id: ObjectIdentifier { node.id }
+}
+
+@MainActor
+@Observable
+final class AppModel {
+    // Scan state
+    private(set) var scannedURL: URL?
+    private(set) var scanRoot: FileNode?
+    private(set) var stats: ScanStats?
+    private(set) var isScanning = false
+    private(set) var progressFiles = 0
+    private(set) var progressBytes: Int64 = 0
+    private(set) var progressPath = ""
+    var errorMessage: String?
+
+    // Navigation state
+    private(set) var zoomRoot: FileNode?
+    var selection: FileNode?
+    private(set) var expanded: Set<ObjectIdentifier> = []
+    /// Bumped when the treemap selects something the sidebar should scroll to.
+    private(set) var revealToken = 0
+
+    private(set) var recents: [URL] = []
+    @ObservationIgnored private var activeProgress: ScanProgress?
+    @ObservationIgnored private let recentsKey = "recentFolders"
+
+    init() {
+        recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).map { URL(fileURLWithPath: $0) }
+    }
+
+    let quickLocations: [QuickLocation] = {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let candidates = [
+            QuickLocation(name: "Home", symbol: "house", url: home),
+            QuickLocation(name: "Desktop", symbol: "menubar.dock.rectangle", url: home.appending(path: "Desktop")),
+            QuickLocation(name: "Documents", symbol: "doc", url: home.appending(path: "Documents")),
+            QuickLocation(name: "Downloads", symbol: "arrow.down.circle", url: home.appending(path: "Downloads")),
+            QuickLocation(name: "repos", symbol: "chevron.left.forwardslash.chevron.right",
+                          url: home.appending(path: "Documents/repos")),
+            QuickLocation(name: "Library", symbol: "building.columns", url: home.appending(path: "Library")),
+            QuickLocation(name: "Applications", symbol: "square.grid.2x2", url: URL(fileURLWithPath: "/Applications")),
+        ]
+        return candidates.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+    }()
+
+    // MARK: Scanning
+
+    func scan(_ url: URL) {
+        activeProgress?.cancel()
+        let progress = ScanProgress()
+        activeProgress = progress
+
+        var isDirectory: ObjCBool = false
+        let target = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+            ? url.deletingLastPathComponent() : url
+
+        scannedURL = target
+        scanRoot = nil
+        zoomRoot = nil
+        selection = nil
+        expanded = []
+        stats = nil
+        errorMessage = nil
+        isScanning = true
+        progressFiles = 0
+        progressBytes = 0
+        progressPath = target.path
+        addRecent(target)
+
+        let path = target.path(percentEncoded: false)
+        Task {
+            let poller = Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    let snapshot = progress.snapshot()
+                    progressFiles = snapshot.files
+                    progressBytes = snapshot.bytes
+                    progressPath = snapshot.path
+                }
+            }
+            defer { poller.cancel() }
+            do {
+                let (root, stats) = try await DirectoryScanner.scanInBackground(path: path, progress: progress)
+                guard progress === activeProgress else { return }
+                self.scanRoot = root
+                self.zoomRoot = root
+                self.stats = stats
+            } catch ScanError.cancelled {
+                // Superseded or cancelled by the user.
+            } catch {
+                if progress === activeProgress { errorMessage = error.localizedDescription }
+            }
+            if progress === activeProgress { isScanning = false }
+        }
+    }
+
+    func cancelScan() {
+        activeProgress?.cancel()
+        activeProgress = nil
+        isScanning = false
+        scannedURL = nil
+    }
+
+    func rescan() {
+        if let scannedURL { scan(scannedURL) }
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Scan"
+        panel.message = "Choose a folder to scan"
+        if panel.runModal() == .OK, let url = panel.url { scan(url) }
+    }
+
+    private func addRecent(_ url: URL) {
+        recents.removeAll { $0.path == url.path }
+        recents.insert(url, at: 0)
+        recents = Array(recents.prefix(8))
+        UserDefaults.standard.set(recents.map(\.path), forKey: recentsKey)
+    }
+
+    // MARK: Navigation
+
+    func zoom(to node: FileNode) {
+        guard node.isDirectory else { return }
+        zoomRoot = node
+        if let selection, !selection.isDescendant(of: node) { self.selection = nil }
+    }
+
+    func zoomOut() {
+        if let parent = zoomRoot?.parent { zoom(to: parent) }
+    }
+
+    /// Double-click in the treemap: zoom one level deeper, toward the clicked item.
+    func drillDown(toward node: FileNode) {
+        guard let zoomRoot else { return }
+        var step = node
+        while let parent = step.parent, parent !== zoomRoot { step = parent }
+        guard step.parent === zoomRoot, step.isDirectory, !step.children.isEmpty else { return }
+        zoom(to: step)
+    }
+
+    func selectFromTreemap(_ node: FileNode) {
+        selection = node
+        var ancestor = node.parent
+        while let current = ancestor, current !== zoomRoot {
+            expanded.insert(current.id)
+            ancestor = current.parent
+        }
+        revealToken += 1
+    }
+
+    /// Double-click / Return in the sidebar.
+    func open(_ node: FileNode) {
+        if node.isDirectory, !node.children.isEmpty {
+            zoom(to: node)
+        } else {
+            revealInFinder(node)
+        }
+    }
+
+    func toggleExpanded(_ node: FileNode) {
+        if expanded.contains(node.id) { expanded.remove(node.id) } else { expanded.insert(node.id) }
+    }
+
+    /// The sidebar's rows: the zoomed folder's contents, plus the contents of any expanded folders.
+    func visibleRows() -> [OutlineRow] {
+        guard let zoomRoot else { return [] }
+        var rows: [OutlineRow] = []
+        func add(_ node: FileNode, depth: Int) {
+            rows.append(OutlineRow(node: node, depth: depth))
+            if node.isDirectory, expanded.contains(node.id) {
+                for child in node.children { add(child, depth: depth + 1) }
+            }
+        }
+        for child in zoomRoot.children { add(child, depth: 0) }
+        return rows
+    }
+
+    // MARK: Actions
+
+    func revealInFinder(_ node: FileNode) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: node.path)])
+    }
+
+    func copyPath(_ node: FileNode) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(node.path, forType: .string)
+    }
+
+    func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
