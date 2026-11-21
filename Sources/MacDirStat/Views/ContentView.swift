@@ -27,7 +27,7 @@ struct ContentView: View {
                     // panes' minimum sizes and the list collapses.
                     HSplitView {
                         SidebarView()
-                            .frame(minWidth: 320, idealWidth: 440, maxWidth: 700, maxHeight: .infinity)
+                            .frame(minWidth: 240, idealWidth: 300, maxWidth: 600, maxHeight: .infinity)
                         VStack(spacing: 0) {
                             BreadcrumbBar()
                             Divider()
@@ -37,6 +37,7 @@ struct ContentView: View {
                             LegendBar()
                         }
                         .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+                        .layoutPriority(1) // extra width goes to the treemap, so the list starts narrow
                         if showInspector {
                             InspectorView()
                                 .frame(minWidth: 260, idealWidth: 300, maxWidth: 440, maxHeight: .infinity)
