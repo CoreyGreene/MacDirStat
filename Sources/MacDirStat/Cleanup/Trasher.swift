@@ -7,6 +7,7 @@ protocol Trasher: Sendable {
 }
 
 /// The real Trash, via `FileManager.trashItem`. Never deletes anything permanently.
+/// Design rule (decided 2026-11-21): MacDirStat is Trash-only. Don't add a permanent-delete path.
 struct SystemTrash: Trasher {
     func trash(_ url: URL) throws -> URL? {
         var resulting: NSURL?

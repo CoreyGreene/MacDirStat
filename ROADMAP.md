@@ -119,7 +119,7 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
   - Right-click and ⌘⌫ act on the whole selection.
 - **Found along the way:** macOS only treats a step as Redo if it's registered *during* the undo. The first version registered it after the background restore finished, which would have silently broken ⇧⌘Z. Fixed by registering every step up front. The undo/redo test aborts if that's reverted.
 - **Result:** 50 tests, including a full ⌘Z → ⇧⌘Z → ⌘Z cycle through a real `UndoManager`, restoring out of a Trash inside the scan, refusing to overwrite, and an emptied Trash.
-- 🧭 **Open decision:** offer "Delete Immediately" (skip the Trash) behind a setting, or stay Trash-only? Currently Trash-only.
+- 🧭 **Decided (2026-11-21): Trash only.** MacDirStat never deletes anything permanently: no "Delete Immediately", not even behind a setting. Emptying the Trash stays a Finder action.
 
 ---
 
@@ -215,6 +215,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**You:** try it in the app: Move to Trash → ⌘Z → ⇧⌘Z, spacebar Quick Look, ⇧/⌘-click multi-select. Then decide on "Delete Immediately". When Phase 3 feels right, merge `phase-3-cleanup` into `main`.
+**You:** try it in the app: Move to Trash → ⌘Z → ⇧⌘Z, spacebar Quick Look, ⇧/⌘-click multi-select. When Phase 3 feels right, merge `phase-3-cleanup` into `main`.
 
 **Then Phase 4, Session 4.1: save scans to SQLite** (the groundwork for "what grew since last week?"). Start a `phase-4-history` branch.
