@@ -7,10 +7,16 @@ enum CLI {
         engine == "posix" ? try POSIXScanner().scan(path: path) : try DirectoryScanner().scan(path: path)
     }
 
-    static func scan(_ rawPath: String, engine: String = "fast") {
+    static func scan(_ rawPath: String, engine: String = "fast", saveTo database: URL? = nil) {
         let path = (rawPath as NSString).expandingTildeInPath
         do {
             let (root, stats) = try runScan(path, engine: engine)
+            if let database {
+                let start = Date()
+                let snapshot = try HistoryStore(url: database).save(root: root, stats: stats)
+                print("Saved snapshot #\(snapshot.id): \(snapshot.entryCount.formatted()) items in "
+                      + "\(String(format: "%.2f", Date().timeIntervalSince(start)))s → \(database.path)")
+            }
             print("Engine:   \(engine == "posix" ? "posix (reference)" : "fast (getattrlistbulk, parallel)")")
             print("Scanned:  \(root.friendlyPath == root.path ? root.path : "\(root.displayName) (\(root.path))")")
             print("On disk:  \(root.allocatedSize / 1024) KiB (\(formatBytes(root.allocatedSize)))   ← compare with `du -sk`")
@@ -78,6 +84,30 @@ enum CLI {
                     print("Rendered disk bar → \(output)")
                 }
             }
+        }
+    }
+
+    /// Lists saved snapshots (optionally of one folder) and times loading the newest.
+    static func history(_ rawPath: String?, database: URL) {
+        do {
+            let store = try HistoryStore(url: database)
+            let root = rawPath.map { Firmlinks.shared.displayPath(($0 as NSString).expandingTildeInPath) }
+            let snapshots = try store.snapshots(of: root)
+            let size = (try? FileManager.default.attributesOfItem(atPath: database.path)[.size] as? Int64) ?? 0
+            let wal = (try? FileManager.default.attributesOfItem(atPath: database.path + "-wal")[.size] as? Int64) ?? 0
+            print("\(database.path): \(formatBytes(size + wal)) · \(try store.pathCount().formatted()) paths · \(snapshots.count) snapshots")
+            for snapshot in snapshots.prefix(20) {
+                print("  #\(snapshot.id)  \(snapshot.date.formatted(date: .abbreviated, time: .shortened))  "
+                      + "\(snapshot.rootPath)  \(formatBytes(snapshot.onDisk))  \(snapshot.entryCount.formatted()) items")
+            }
+            if let newest = snapshots.first {
+                let start = Date()
+                let entries = try store.entries(of: newest.id)
+                print(String(format: "Loaded #%lld (%d entries) in %.3f s", newest.id, entries.count, Date().timeIntervalSince(start)))
+            }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+            exit(1)
         }
     }
 

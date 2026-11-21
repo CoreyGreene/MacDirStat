@@ -127,10 +127,17 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 **Goal:** answer "where did my space go since last week?", the thing no existing tool does well.
 
-### Session 4.1: Save scans
-- [ ] Save each scan to **SQLite** in `~/Library/Application Support/MacDirStat/`: folder sizes to a configurable depth, plus individual files over 50 MB, to keep it small.
-- [ ] **History** sidebar section: past scans of the current folder with date and total.
-- **Done when:** a whole-disk snapshot is under ~20 MB and loads in under a second.
+### Session 4.1: Save scans ✅ (2026-11-21)
+- [x] Every finished scan is saved to **SQLite** at `~/Library/Application Support/MacDirStat/history.sqlite`.
+  - Kept: folders ≥ 1 MB, every folder in the top 2 levels, and files ≥ 50 MB.
+  - Paths are stored once and shared by all snapshots, in their familiar form (`/Users/…`).
+  - The tree is copied on the main thread and written in the background, so a Move to Trash mid-save can't corrupt it.
+- [x] **History panel** under the list: past scans of the current folder, newest first, with the change between each (red = grew, green = shrank). Right-click to delete a snapshot. A **Save each scan** switch turns saving off.
+- [x] CLI: `--scan <folder> --save [--db file]` and `--history [folder] [--db file]`.
+- **Result** (whole disk, 1.2M items):
+  - Each snapshot keeps **29k items**. The first takes **10.2 MB**, each repeat **+0.9 MB** (target: under 20 MB).
+  - Saving takes 0.17 s; loading takes **0.014 s** (target: under 1 s).
+  - 58 tests: what's kept, shared paths, per-folder history, delete (incl. orphaned paths), reopening, and model save/list with saving on and off.
 
 ### Session 4.2: Diff view
 - [ ] **Compare** any two scans: a list of what grew or shrank, sorted by change, with +/− bars.
@@ -215,6 +222,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**You:** try it in the app: Move to Trash → ⌘Z → ⇧⌘Z, spacebar Quick Look, ⇧/⌘-click multi-select. When Phase 3 feels right, merge `phase-3-cleanup` into `main`.
+**Phase 4, Session 4.2: diff view.** Compare any two snapshots (or the current scan against one): what grew or shrank, sorted by change, plus a treemap "Growth" color mode and New/Deleted badges. Still on branch `phase-4-history`.
 
-**Then Phase 4, Session 4.1: save scans to SQLite** (the groundwork for "what grew since last week?"). Start a `phase-4-history` branch.
+To have something to compare, scan a folder now and again in a day or two.

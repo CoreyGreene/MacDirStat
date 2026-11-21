@@ -34,6 +34,7 @@ struct SidebarView: View {
                     Button("Open Full Disk Access Settings") { model.openFullDiskAccessSettings() }
                 }
             } else {
+                VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     List(selection: selectionBinding) {
                         ForEach(rows) { row in
@@ -57,6 +58,9 @@ struct SidebarView: View {
                             withAnimation { proxy.scrollTo(selection.id, anchor: .center) }
                         }
                     }
+                }
+                Divider()
+                HistoryPanel()
                 }
             }
         }

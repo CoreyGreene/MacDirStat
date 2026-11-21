@@ -5,14 +5,24 @@ import SwiftUI
 enum Main {
     static func main() {
         // Command-line modes, handy for checking numbers without the UI:
-        //   MacDirStat --scan <folder> [--engine posix]
+        //   MacDirStat --scan <folder> [--engine posix] [--save [--db file]]
+        //   MacDirStat --history [folder] [--db file]   saved snapshots
         //   MacDirStat --bench <folder>
         //   MacDirStat --disk [folder] [--png out.png]   disk bar numbers (optionally with a scan placed in it)
         //   MacDirStat --render <folder> <output.png> [--measure onDisk|reclaimable|logical]
         let args = CommandLine.arguments
+        func value(after flag: String) -> String? {
+            args.firstIndex(of: flag).flatMap { $0 + 1 < args.count && !args[$0 + 1].hasPrefix("--") ? args[$0 + 1] : nil }
+        }
+        let database = value(after: "--db").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            ?? HistoryStore.defaultLocation
         if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
-            let engine = args.firstIndex(of: "--engine").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "fast"
-            CLI.scan(args[i + 1], engine: engine)
+            CLI.scan(args[i + 1], engine: value(after: "--engine") ?? "fast",
+                     saveTo: args.contains("--save") ? database : nil)
+            exit(0)
+        }
+        if args.contains("--history") {
+            CLI.history(value(after: "--history"), database: database)
             exit(0)
         }
         if let i = args.firstIndex(of: "--disk") {

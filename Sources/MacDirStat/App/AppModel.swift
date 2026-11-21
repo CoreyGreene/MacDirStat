@@ -67,6 +67,21 @@ final class AppModel {
     /// A cleanup removed files that shared blocks with others; reclaimable sizes need a rescan to be exact.
     private(set) var sizesMayBeStale = false
     @ObservationIgnored var trasher: Trasher = SystemTrash()
+
+    // History
+    /// Saved scans of the current folder, newest first.
+    private(set) var history: [ScanSnapshot] = []
+    var saveScans: Bool = UserDefaults.standard.object(forKey: "saveScans") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(saveScans, forKey: "saveScans") }
+    }
+    /// Opened on first use, so nothing is created on disk until a scan finishes.
+    @ObservationIgnored private var openedHistoryStore: HistoryStore?
+    @ObservationIgnored var historyStoreOverride: HistoryStore?
+    var historyStore: HistoryStore? {
+        if let historyStoreOverride { return historyStoreOverride }
+        if openedHistoryStore == nil { openedHistoryStore = try? HistoryStore() }
+        return openedHistoryStore
+    }
     /// The window's undo manager, so Edit › Undo (⌘Z) can put trashed items back.
     @ObservationIgnored weak var undoManager: UndoManager?
     /// The latest cleanup or undo task (tests await it).
@@ -115,6 +130,7 @@ final class AppModel {
         selection = nil
         expanded = []
         stats = nil
+        history = []
         errorMessage = nil
         cleanupMessage = nil
         sizesMayBeStale = false
@@ -140,6 +156,7 @@ final class AppModel {
                 let (root, stats) = try await DirectoryScanner.scanInBackground(path: path, progress: progress)
                 guard progress === activeProgress else { return }
                 self.adopt(root: root, stats: stats)
+                self.saveSnapshot(root: root, stats: stats)
                 self.scanIsOnDataVolume = DiskLayout.device(for: path) == DiskLayout.device(for: DiskLayout.dataVolumePath)
                 self.refreshDisk()
                 self.hasFullDiskAccess = FullDiskAccess.isGranted()
@@ -372,6 +389,41 @@ final class AppModel {
         let backInPlace = records.filter { $0.node.path == $0.originalPath && FileManager.default.fileExists(atPath: $0.originalPath) }
         let plan = CleanupPlan(items: backInPlace.map { .init(node: $0.node, warnings: []) }, blocked: [])
         return performCleanup(plan)
+    }
+
+    // MARK: History
+
+    /// Saves the scan (copied on the main thread, written in the background), then reloads the history list.
+    @discardableResult
+    func saveSnapshot(root: FileNode, stats: ScanStats) -> Task<Void, Never>? {
+        guard let store = historyStore else { return nil }
+        guard saveScans else { return loadHistory() }
+        let capture = store.capture(root: root, stats: stats)
+        let task = Task {
+            let saved = await Task.detached(priority: .utility) { try? store.save(capture) }.value
+            if saved == nil { cleanupMessage = "Couldn't save this scan to history." }
+            await loadHistory()?.value
+        }
+        pendingWork = task
+        return task
+    }
+
+    @discardableResult
+    func loadHistory() -> Task<Void, Never>? {
+        guard let store = historyStore, let rootPath = scanRoot?.friendlyPath else {
+            history = []
+            return nil
+        }
+        return Task {
+            let snapshots = await Task.detached(priority: .utility) { (try? store.snapshots(of: rootPath)) ?? [] }.value
+            if scanRoot?.friendlyPath == rootPath { history = snapshots }
+        }
+    }
+
+    func deleteSnapshot(_ snapshot: ScanSnapshot) {
+        guard let store = historyStore else { return }
+        try? store.delete(snapshotID: snapshot.id)
+        history.removeAll { $0.id == snapshot.id }
     }
 
     // MARK: Inspect
