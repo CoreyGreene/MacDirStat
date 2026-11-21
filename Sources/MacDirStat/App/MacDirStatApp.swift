@@ -5,10 +5,10 @@ import SwiftUI
 enum Main {
     static func main() {
         // Command-line modes, handy for checking numbers without the UI:
-        //   Winderstat --scan <folder> [--engine posix]
-        //   Winderstat --bench <folder>
-        //   Winderstat --disk [folder] [--png out.png]   disk bar numbers (optionally with a scan placed in it)
-        //   Winderstat --render <folder> <output.png> [--measure onDisk|reclaimable|logical]
+        //   MacDirStat --scan <folder> [--engine posix]
+        //   MacDirStat --bench <folder>
+        //   MacDirStat --disk [folder] [--png out.png]   disk bar numbers (optionally with a scan placed in it)
+        //   MacDirStat --render <folder> <output.png> [--measure onDisk|reclaimable|logical]
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
             let engine = args.firstIndex(of: "--engine").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "fast"
@@ -30,16 +30,16 @@ enum Main {
             MainActor.assumeIsolated { CLI.render(args[i + 1], to: args[i + 2], measure: measure ?? .onDisk) }
             exit(0)
         }
-        WinderstatApp.main()
+        MacDirStatApp.main()
     }
 }
 
-struct WinderstatApp: App {
+struct MacDirStatApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
 
     var body: some Scene {
-        Window("Winderstat", id: "main") {
+        Window("MacDirStat", id: "main") {
             ContentView()
                 .environment(model)
                 .frame(minWidth: 900, minHeight: 560)

@@ -37,7 +37,7 @@ struct ContentView: View {
                 }
             }
         }
-        .navigationTitle(model.isWholeDiskScan ? "Macintosh HD" : (model.scannedURL?.lastPathComponent ?? "Winderstat"))
+        .navigationTitle(model.isWholeDiskScan ? "Macintosh HD" : (model.scannedURL?.lastPathComponent ?? "MacDirStat"))
         .navigationSubtitle(model.scannedURL.map { Firmlinks.shared.displayPath($0.path) } ?? "")
         .toolbar {
             ToolbarItem {

@@ -33,7 +33,7 @@ final class DirectoryScanner {
             }
             thread.stackSize = 64 << 20 // the final totals pass recurses once per folder level
             thread.qualityOfService = .userInitiated
-            thread.name = "Winderstat scan coordinator"
+            thread.name = "MacDirStat scan coordinator"
             thread.start()
         }
     }
@@ -100,7 +100,7 @@ final class DirectoryScanner {
             }
             thread.stackSize = 1 << 20
             thread.qualityOfService = .userInitiated
-            thread.name = "Winderstat scanner \(index)"
+            thread.name = "MacDirStat scanner \(index)"
             thread.start()
         }
         group.wait()

@@ -1,4 +1,4 @@
-# Winderstat (working name)
+# MacDirStat
 
 A native macOS disk-usage visualizer in the spirit of WinDirStat: scan a disk, draw a treemap of colored blocks sized by space used, click to drill in, and clean up safely.
 
@@ -105,7 +105,7 @@ See **[ROADMAP.md](ROADMAP.md)** for the phases, the session-by-session checklis
 
 ## Open decisions
 
-- Name (placeholder: Winderstat)
+- ~~Name~~: **MacDirStat** (renamed from the placeholder "Winderstat" on 2026-11-21)
 - ~~Minimum macOS version~~: macOS 15+ (developed on macOS 27)
 - Personal-only (unsigned) or shareable (signed and notarized)? Phase 8.
-- ~~GitHub~~: private repo at github.com/CoreyGreene/Winderstat. Public later, maybe.
+- ~~GitHub~~: private repo at github.com/CoreyGreene/MacDirStat. Public later, maybe.

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Winderstat
+@testable import MacDirStat
 
 @Suite("Reclaimable size (APFS clones and hard links)")
 struct ReclaimableTests {

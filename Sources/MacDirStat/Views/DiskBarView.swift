@@ -119,9 +119,9 @@ struct FullDiskAccessBanner: View {
     }
 
     private var message: String {
-        var text = "macOS blocks some folders (Mail, Messages, other apps' data) unless Winderstat has Full Disk Access, "
+        var text = "macOS blocks some folders (Mail, Messages, other apps' data) unless MacDirStat has Full Disk Access, "
             + "so their space shows up as \"not seen\". In System Settings › Privacy & Security › Full Disk Access, "
-            + "turn on Winderstat (use + to add it from the build folder if it isn't listed), then relaunch."
+            + "turn on MacDirStat (use + to add it from the build folder if it isn't listed), then relaunch."
         if let count = model.stats?.unreadablePaths.count, count > 0 {
             text += " This scan couldn't read \(count.formatted()) folders."
         }

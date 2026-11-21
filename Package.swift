@@ -2,18 +2,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "Winderstat",
+    name: "MacDirStat",
     platforms: [.macOS(.v15)],
     targets: [
         .executableTarget(
-            name: "Winderstat",
-            path: "Sources/Winderstat",
+            name: "MacDirStat",
+            path: "Sources/MacDirStat",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
-            name: "WinderstatTests",
-            dependencies: ["Winderstat"],
-            path: "Tests/WinderstatTests",
+            name: "MacDirStatTests",
+            dependencies: ["MacDirStat"],
+            path: "Tests/MacDirStatTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

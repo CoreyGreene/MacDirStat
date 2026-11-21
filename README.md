@@ -1,4 +1,4 @@
-# Winderstat
+# MacDirStat
 
 A native macOS disk-usage treemap, in the spirit of WinDirStat. Personal project. See [ROADMAP.md](ROADMAP.md) for the phases and [PLAN.md](PLAN.md) for design notes.
 
@@ -8,25 +8,25 @@ A native macOS disk-usage treemap, in the spirit of WinDirStat. Personal project
 ./build-app.sh --open
 ```
 
-That builds `build/Winderstat.app` (release, ad-hoc signed) and launches it. For a quick debug run without bundling: `swift run`.
+That builds `build/MacDirStat.app` (release, ad-hoc signed) and launches it. For a quick debug run without bundling: `swift run`.
 
 ### Command-line checks
 
 The same binary has two headless modes, useful for checking numbers without the UI:
 
 ```bash
-build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents          # totals + largest items; compare with `du -sk`
-build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents --engine posix   # same, using the simple reference scanner
-build/Winderstat.app/Contents/MacOS/Winderstat --bench ~/Documents         # time both scanners, check they agree
-build/Winderstat.app/Contents/MacOS/Winderstat --disk ~/Documents --png bar.png   # disk bar numbers (+ image)
-build/Winderstat.app/Contents/MacOS/Winderstat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
+build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents          # totals + largest items; compare with `du -sk`
+build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents --engine posix   # same, using the simple reference scanner
+build/MacDirStat.app/Contents/MacOS/MacDirStat --bench ~/Documents         # time both scanners, check they agree
+build/MacDirStat.app/Contents/MacOS/MacDirStat --disk ~/Documents --png bar.png   # disk bar numbers (+ image)
+build/MacDirStat.app/Contents/MacOS/MacDirStat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
 ```
 
 ### Tests
 
 ```bash
 swift test                                                         # fixture-based tests (~10 s)
-WINDERSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also compare both scanners on real folders
+MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also compare both scanners on real folders
 ```
 
 ## Using the app
@@ -54,7 +54,7 @@ Nothing is ever deleted. Phase 1 is read-only.
 | `Disk/DiskLayout.swift` | Reads APFS container/volume usage (`diskutil apfs list`), purgeable space and snapshots; splits the disk into bar slices that always sum to capacity. |
 | `Disk/Firmlinks.swift` | Maps Data-volume paths to familiar ones (`/System/Volumes/Data/Users` → `/Users`), and the Full Disk Access check. |
 | `Views/DiskBarView.swift` | The disk bar and the Full Disk Access banner. |
-| `Tests/WinderstatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
+| `Tests/MacDirStatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
 | `Model/FileCategory.swift` | Extension → category → color. |
 | `Treemap/TreemapLayout.swift` | Squarified treemap layout, hit testing. Items too small to see get lumped into one "many small items" block. |
@@ -65,7 +65,7 @@ Nothing is ever deleted. Phase 1 is read-only.
 
 ## Phase 1 verification (2026-11-21, macOS 27.2, Apple Silicon)
 
-| Folder | Winderstat | `du -sk` | Files | Scan time |
+| Folder | MacDirStat | `du -sk` | Files | Scan time |
 |---|---|---|---|---|
 | `~/Documents/repos` | 159,231,236 KiB | 159,231,236 KiB | 291,951 | 4.0 s |
 | `/Applications` | 15,607,828 KiB | 15,607,828 KiB | 364,030 | 5.6 s |

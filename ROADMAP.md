@@ -1,4 +1,4 @@
-# Winderstat Roadmap
+# MacDirStat Roadmap
 
 Each phase ends with something you can use, not just plumbing. Phases are split into **sessions**: chunks that fit in a spare-usage block at the end of a week. Each one is finished, tested and committed on its own.
 
@@ -79,10 +79,10 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
   - Data volume: diskutil 456.1 GB = `df` 456.09 GB. Container overhead 207 MB.
 - **What the bar shows:** 393 GB of files (clones once) · **63 GB not seen** (mostly the ~685 folders blocked without Full Disk Access; the Data volume has no snapshots) · macOS 14 GB · support volumes 38 GB (**Preboot 20 GB**, VM 13 GB) · 486 GB free (+14 GB purgeable).
 - 🧭 Decided for now: keep folder-first, with a prominent **Scan Macintosh HD** button. Easy to flip later.
-- ⏳ **Needs you:** grant Full Disk Access to `build/Winderstat.app` and confirm the "not seen" slice shrinks. Note: the build is ad-hoc signed, so macOS will likely forget the grant after each rebuild. A stable self-signed certificate would fix that (see below).
+- ✅ **Full Disk Access confirmed working** by you on 2026-11-21. Note: the build is ad-hoc signed, so macOS will likely forget the grant after each rebuild. A stable self-signed certificate would fix that (see below).
 
 ### Session 2.4 (small follow-up): stable code signing
-- [ ] Sign `build-app.sh` builds with a local self-signed "Winderstat Dev" certificate, so Full Disk Access survives rebuilds.
+- [ ] Sign `build-app.sh` builds with a local self-signed "MacDirStat Dev" certificate, so Full Disk Access survives rebuilds.
 
 ---
 
@@ -110,7 +110,7 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 **Goal:** answer "where did my space go since last week?", the thing no existing tool does well.
 
 ### Session 4.1: Save scans
-- [ ] Save each scan to **SQLite** in `~/Library/Application Support/Winderstat/`: folder sizes to a configurable depth, plus individual files over 50 MB, to keep it small.
+- [ ] Save each scan to **SQLite** in `~/Library/Application Support/MacDirStat/`: folder sizes to a configurable depth, plus individual files over 50 MB, to keep it small.
 - [ ] **History** sidebar section: past scans of the current folder with date and total.
 - **Done when:** a whole-disk snapshot is under ~20 MB and loads in under a second.
 
@@ -183,7 +183,8 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 ## Phase 8: Share it (optional)
 
 ### Session 8.1: Make it real
-- [ ] 🧭 **Final name** and app icon.
+- [x] ~~Final name~~: **MacDirStat** (2026-11-21). Before sharing publicly, check Apple's guidelines on using "Mac" in app names.
+- [ ] 🧭 App icon.
 - [ ] Apple Developer ID ($99/yr), **signing + notarization** in `build-app.sh`, a DMG.
 - [ ] Sparkle for auto-updates.
 
@@ -196,5 +197,8 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-1. **You:** grant Full Disk Access (System Settings › Privacy & Security › Full Disk Access › + › `build/Winderstat.app`), relaunch, scan Macintosh HD, and check that "Not seen by scan" drops.
-2. Then merge `phase-2-numbers` into `main` (Phase 2 complete), optionally do Session 2.4 (stable signing), and start **Phase 3: Safe cleanup**.
+**Phase 2 is complete** and merged to `main`. Re-grant Full Disk Access to `build/MacDirStat.app`: the rename means a new app name, bundle ID and signature.
+
+Then either:
+- **Session 2.4 (small):** stable code signing, so Full Disk Access survives rebuilds, or
+- **Phase 3, Session 3.1:** Move to Trash with a confirmation sheet and guard rails. Start a `phase-3-cleanup` branch.

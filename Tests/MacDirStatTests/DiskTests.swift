@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Winderstat
+@testable import MacDirStat
 
 @Suite("Firmlinks")
 struct FirmlinkTests {

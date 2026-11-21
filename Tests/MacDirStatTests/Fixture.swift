@@ -1,6 +1,6 @@
 import Darwin
 import Foundation
-@testable import Winderstat
+@testable import MacDirStat
 
 /// Builds a throwaway folder full of the cases that trip up disk-usage tools.
 ///
@@ -31,7 +31,7 @@ final class Fixture {
 
     init() throws {
         root = FileManager.default.temporaryDirectory
-            .appending(path: "winderstat-fixture-\(UUID().uuidString)")
+            .appending(path: "macdirstat-fixture-\(UUID().uuidString)")
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
 

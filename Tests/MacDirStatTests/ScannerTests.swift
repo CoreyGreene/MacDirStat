@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Winderstat
+@testable import MacDirStat
 
 /// Each test builds its own fixture, so tests can run in parallel.
 @Suite("Scanner")
@@ -172,10 +172,10 @@ struct TreemapTests {
 }
 
 /// Opt-in check against real folders:
-///     WINDERSTAT_COMPARE="/Applications:~/Library" swift test --filter RealFolders
-@Suite("Real folders", .enabled(if: ProcessInfo.processInfo.environment["WINDERSTAT_COMPARE"] != nil))
+///     MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter RealFolders
+@Suite("Real folders", .enabled(if: ProcessInfo.processInfo.environment["MACDIRSTAT_COMPARE"] != nil))
 struct RealFolderTests {
-    static let paths = (ProcessInfo.processInfo.environment["WINDERSTAT_COMPARE"] ?? "")
+    static let paths = (ProcessInfo.processInfo.environment["MACDIRSTAT_COMPARE"] ?? "")
         .split(separator: ":").map { (String($0) as NSString).expandingTildeInPath }
 
     @Test("Fast scanner matches the reference on a real folder", arguments: paths)
