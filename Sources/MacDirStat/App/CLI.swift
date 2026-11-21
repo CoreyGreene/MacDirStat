@@ -130,6 +130,33 @@ enum CLI {
         }
     }
 
+    /// Lists items MacDirStat's guide recognizes, biggest first.
+    static func known(_ rawPath: String, minimumBytes: Int64) {
+        let path = (rawPath as NSString).expandingTildeInPath
+        do {
+            let (root, _) = try DirectoryScanner().scan(path: path)
+            var found: [(FileNode, KnowledgeEntry)] = []
+            var stack: [(FileNode, String?)] = [(root, nil)]
+            while let (node, parentEntry) = stack.popLast() {
+                guard node.allocatedSize >= minimumBytes else { continue }
+                let entry = KnowledgeBase.shared.entry(forPath: node.friendlyPath)
+                if let entry, entry.id != parentEntry { found.append((node, entry)) }
+                if node.isDirectory {
+                    for child in node.children { stack.append((child, entry?.id ?? parentEntry)) }
+                }
+            }
+            print("\(root.friendlyPath): \(found.count) known items ≥ \(formatBytes(minimumBytes))")
+            for (node, entry) in found.sorted(by: { $0.0.allocatedSize > $1.0.allocatedSize }).prefix(30) {
+                let mark = entry.safety == .safe ? "✅" : entry.safety == .costly ? "⚠️ " : "⛔"
+                print("  \(mark) " + formatBytes(node.allocatedSize).padding(toLength: 10, withPad: " ", startingAt: 0)
+                      + entry.name.padding(toLength: 34, withPad: " ", startingAt: 0) + node.friendlyPath)
+            }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
     /// Lists big items nothing has used in a while.
     static func untouched(_ rawPath: String, minimumBytes: Int64, months: Int) {
         let path = (rawPath as NSString).expandingTildeInPath

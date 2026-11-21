@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.undoManager) private var undoManager
     @State private var isDropTargeted = false
+    @AppStorage("showInspector") private var showInspector = true
 
     private var errorTitle: String {
         let message = model.errorMessage ?? ""
@@ -33,6 +34,10 @@ struct ContentView: View {
                             LegendBar()
                         }
                         .frame(minWidth: 400)
+                        if showInspector {
+                            InspectorView()
+                                .frame(minWidth: 260, idealWidth: 300, maxWidth: 440)
+                        }
                     }
                     Divider()
                     StatusBar()
@@ -70,6 +75,13 @@ struct ContentView: View {
                 .help("Color blocks by file type, by age (last modified), by when they were last used, or by growth while comparing scans")
             }
             ToolbarItemGroup {
+                Button {
+                    showInspector.toggle()
+                } label: {
+                    Label("Info", systemImage: "sidebar.trailing")
+                }
+                .keyboardShortcut("i")
+                .help("Show or hide details for the selected item (⌘I)")
                 LocationMenu()
                 Button {
                     model.rescan()

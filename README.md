@@ -23,6 +23,7 @@ build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents --save     # s
 build/MacDirStat.app/Contents/MacOS/MacDirStat --history ~/Documents        # list saved snapshots
 build/MacDirStat.app/Contents/MacOS/MacDirStat --compare ~/Documents --png growth.png   # what changed since the last snapshot
 build/MacDirStat.app/Contents/MacOS/MacDirStat --untouched ~ --months 6     # big items unused for 6+ months
+build/MacDirStat.app/Contents/MacOS/MacDirStat --known ~                    # what the built-in guide recognizes
 build/MacDirStat.app/Contents/MacOS/MacDirStat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
 ```
 
@@ -51,6 +52,7 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 - **What changed?** In the History panel, click "What changed since the last scan?" (or ⇄ on any snapshot). The **Changes** tab lists where things grew or shrank, and the treemap switches to **Growth** colors (red grew, blue shrank, orange new).
 - **Color** (toolbar): Type, **Age** (last modified) or **Last Used** (last read or written). Old items are the lightest blue.
 - **Big & Untouched** tab: large items nothing has used in months, as one row per stale folder or app. Apps count from when you last *opened* them. Select and Move to Trash from there.
+- **Info** (⌘I): details for the selected item and, for about 50 well-known space users (Xcode, caches, simulators, `node_modules`, models, Photos…), what it is, whether it's safe to delete, and the proper way to clean it up. Known items get a ✅ / ⚠️ / ⛔ badge in the list.
 - **Multi-select:** ⇧/⌘-click in the list, ⌘-click in the treemap. The status bar totals the selection.
 
 ## Code map
@@ -74,6 +76,8 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 | `Views/ChangesView.swift` | The Changes tab and Growth colors. |
 | `Treemap/Lenses.swift` | Age / Last Used color scale, the Big & Untouched finder (apps by Spotlight's last-opened date), and how tiles are colored and dimmed. |
 | `Views/UntouchedView.swift` | The Big & Untouched tab. |
+| `Knowledge/KnowledgeBase.swift` | The built-in guide: known paths, safety levels, how to clear them; path pattern matching. |
+| `Views/InspectorView.swift` | The Info inspector, the guide's card, and list badges. |
 | `Views/HistoryPanel.swift` | The History panel under the list. |
 | `Tests/MacDirStatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |

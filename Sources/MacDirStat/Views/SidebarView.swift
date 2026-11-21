@@ -134,6 +134,9 @@ struct OutlineRowView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
 
+            if let entry = KnowledgeBase.shared.entry(forPath: node.friendlyPath) {
+                KnowledgeBadge(entry: entry)
+            }
             if node.unreadable {
                 Image(systemName: "lock.fill").foregroundStyle(.orange).help("Couldn't read this folder")
             }

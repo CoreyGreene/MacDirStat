@@ -12,6 +12,7 @@ enum Main {
         //   MacDirStat --disk [folder] [--png out.png]   disk bar numbers (optionally with a scan placed in it)
         //   MacDirStat --render <folder> <output.png> [--measure onDisk|reclaimable|logical] [--color type|age|lastUsed]
         //   MacDirStat --untouched <folder> [--min bytes] [--months n]   big items nothing has used lately
+        //   MacDirStat --known <folder> [--min bytes]   items the built-in guide recognizes
         let args = CommandLine.arguments
         func value(after flag: String) -> String? {
             args.firstIndex(of: flag).flatMap { $0 + 1 < args.count && !args[$0 + 1].hasPrefix("--") ? args[$0 + 1] : nil }
@@ -21,6 +22,10 @@ enum Main {
         if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
             CLI.scan(args[i + 1], engine: value(after: "--engine") ?? "fast",
                      saveTo: args.contains("--save") ? database : nil)
+            exit(0)
+        }
+        if let folder = value(after: "--known") {
+            CLI.known(folder, minimumBytes: Int64(value(after: "--min") ?? "") ?? 50_000_000)
             exit(0)
         }
         if let folder = value(after: "--untouched") {

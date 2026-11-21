@@ -16,6 +16,8 @@ struct DeletionPolicy {
     var home: String = NSHomeDirectory()
     var now: Date = Date()
     var isReadOnlyVolume: (String) -> Bool = ReadOnlyVolume.contains
+    /// The guide: "don't delete here" and "slow to get back" items get a warning.
+    var knowledge: KnowledgeBase? = .shared
 
     /// Folders that must stay even though what's inside them may go.
     private var protectedFolders: Set<String> {
@@ -74,6 +76,13 @@ struct DeletionPolicy {
         }
         if node.modified > 0, now.timeIntervalSince1970 - Double(node.modified) < 24 * 3600 {
             verdict.warnings.append("Changed in the last 24 hours, so it may still be in use.")
+        }
+        if let match = knowledge?.lookup(node), match.entry.safety != .safe {
+            let entry = match.entry
+            let what = match.isInside ? "Inside \(entry.name)" : entry.name
+            var text = "\(what): \(entry.safety.label.lowercased()). \(entry.explanation)"
+            if let how = entry.howToClear { text += " " + how }
+            verdict.warnings.append(text)
         }
         return verdict
     }

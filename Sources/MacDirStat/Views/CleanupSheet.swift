@@ -115,6 +115,13 @@ private struct ItemRow: View {
                     }
                 }
             }
+            if let match = KnowledgeBase.shared.lookup(node), match.entry.safety == .safe {
+                Label("\(match.isInside ? "Inside " : "")\(match.entry.name): \(match.entry.safety.label.lowercased())",
+                      systemImage: match.entry.safety.symbol)
+                    .font(.callout)
+                    .foregroundStyle(match.entry.safety.color)
+                    .padding(.leading, 26)
+            }
             ForEach(warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)

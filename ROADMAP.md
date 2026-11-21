@@ -183,10 +183,19 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 **Goal:** turn "what is this 40 GB folder?" into a plain answer.
 
-### Session 5.1: Known-paths knowledge base
-- [ ] A bundled `known-paths.json`: pattern → name, explanation, safe-to-delete level (✅ safe / ⚠️ rebuilds slowly / ⛔ don't), and how to clear it properly.
-- [ ] Starter entries: Xcode DerivedData, Archives, simulator runtimes and devices; `~/Library/Caches`; Homebrew, npm, pip and uv caches; Docker.raw; iOS backups; Photos library; Mail and Messages attachments; **Hugging Face cache (`~/.cache/huggingface`), Ollama models, LM Studio models** (relevant to your model files).
-- [ ] An info panel for the selected item shows the explanation.
+### Session 5.1: Known-paths knowledge base ✅ (2026-11-21)
+- [x] **Built-in guide** of 49 well-known space users, each with a name, a safety level, an explanation, and the *proper* way to clear it (with a Terminal command to copy, where one exists).
+  - Safety levels: ✅ safe to delete · ⚠️ safe but slow to get back · ⛔ don't delete here.
+  - Covers Xcode (DerivedData, module cache, Archives, DeviceSupport, previews), simulators and runtimes, app caches, Homebrew/npm/pip/uv/pnpm/Cargo/Gradle caches, `node_modules`, `.venv`, `.git`, Hugging Face/Ollama/LM Studio models, Photos, Mail, Messages, iOS backups, iCloud Drive, Docker, Steam, aerial wallpapers, swap, and apps.
+  - Stored as Swift data, not JSON: a resource file is fragile in the hand-built `.app`, and Swift data is checked by the compiler and tests.
+- [x] Patterns support `~`, `*`, globs (`*.photoslibrary`) and `**`; the most specific match wins (exact names beat globs). Items inside a known folder say so ("Inside: Xcode build data").
+- [x] **Info inspector** (⌘I or toolbar): sizes, dates (apps: when last opened), and the guide's card with safety badge, explanation, how to clear, and a Copy button for the command. MacDirStat never runs commands itself.
+- [x] **Safety badges** on known items in the list (status colors, always with icon + label/tooltip).
+- [x] **Trash sheet:** "don't delete here" and "slow to get back" add warnings you must acknowledge; safe items get a green note.
+- [x] CLI: `--known <folder> [--min bytes]`.
+- **Real result (home folder):** 21 known items ≥ 50 MB, led by **iOS DeviceSupport 7.29 GB (safe)**, simulator devices 4.2 GB, two game repos' git histories at 3.6 GB each, iCloud Drive 2.6 GB, and app caches 1.9 GB.
+- **Found along the way:** the "most specific wins" test passed only because of list order; now it's order-independent, and a test fails if globs ever outrank exact names. Added an Xcode module-cache entry after the real scan mislabeled it.
+- 85 tests.
 
 ### Session 5.2: Developer junk finder
 - [ ] One view that finds `node_modules`, `.venv`/`venv`, `target/`, `build/`, `dist/`, `.next/`, `DerivedData`, `.gradle`, `Pods` and `__pycache__` across a root (default `~/Documents/repos`).
@@ -250,6 +259,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**Phase 4 is complete.** **You:** try the Color switch (Age / Last Used) and the **Big & Untouched** tab. When it looks right, merge `phase-4-history` into `main`.
+**You:** select things in the app and open the Info inspector (⌘I). Check that the guide reads right, especially for `iOS DeviceSupport` and your caches.
 
-**Then Phase 5, Session 5.1: the known-paths knowledge base** ("What is this? Is it safe to delete?"). Start a `phase-5-knowledge` branch.
+**Then Phase 5, Session 5.2: developer junk finder** (`node_modules`, `.venv`, `build/`, `DerivedData`… across your repos, with when each project was last touched). Still on branch `phase-5-knowledge`.
