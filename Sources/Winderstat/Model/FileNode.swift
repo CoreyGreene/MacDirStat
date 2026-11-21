@@ -56,8 +56,14 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     var displayName: String {
-        parent == nil ? ((name as NSString).lastPathComponent.isEmpty ? name : (name as NSString).lastPathComponent) : name
+        guard parent == nil else { return name }
+        if Firmlinks.isDataVolumeRoot(name) { return "Macintosh HD" }
+        let last = (name as NSString).lastPathComponent
+        return last.isEmpty ? name : last
     }
+
+    /// The path as users know it: Data-volume paths shown at their firmlinked location (/Users/…).
+    var friendlyPath: String { Firmlinks.shared.displayPath(path) }
 
     var fileExtension: String {
         isDirectory ? "" : (name as NSString).pathExtension.lowercased()

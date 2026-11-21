@@ -12,7 +12,7 @@ enum CLI {
         do {
             let (root, stats) = try runScan(path, engine: engine)
             print("Engine:   \(engine == "posix" ? "posix (reference)" : "fast (getattrlistbulk, parallel)")")
-            print("Scanned:  \(root.path)")
+            print("Scanned:  \(root.friendlyPath == root.path ? root.path : "\(root.displayName) (\(root.path))")")
             print("On disk:  \(root.allocatedSize / 1024) KiB (\(formatBytes(root.allocatedSize)))   ← compare with `du -sk`")
             print("Reclaim:  \(root.reclaimableSize / 1024) KiB (\(formatBytes(root.reclaimableSize)))   ← space deleting it would free (clones counted once)")
             print("Logical:  \(formatBytes(root.logicalSize))")
@@ -29,6 +29,55 @@ enum CLI {
         } catch {
             FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
             exit(1)
+        }
+    }
+
+    /// Prints the disk bar's slices, optionally with a folder scan placed in it.
+    static func disk(scanning rawPath: String?, renderOutput: String? = nil) {
+        guard let summary = DiskLayout.load() else {
+            FileHandle.standardError.write(Data("error: couldn't read the APFS layout\n".utf8))
+            exit(1)
+        }
+        var scanned: Int64?
+        var name = "", whole = false, unreadable = 0
+        if let rawPath {
+            let path = (rawPath as NSString).expandingTildeInPath
+            if let (root, stats) = try? DirectoryScanner().scan(path: path) {
+                scanned = root.reclaimableSize
+                name = root.displayName
+                whole = Firmlinks.isDataVolumeRoot(path)
+                unreadable = stats.unreadablePaths.count
+            }
+        }
+        let container = summary.container
+        print("Container \(container.reference): capacity \(formatBytes(container.capacity)), used \(formatBytes(container.used)), "
+              + "free \(formatBytes(container.free)), purgeable \(summary.purgeable.map(formatBytes) ?? "?")")
+        print("Volumes: " + container.volumes.map { "\($0.roles.first ?? $0.name) \(formatBytes($0.bytesInUse))" }.joined(separator: ", "))
+        print("Snapshots: \(summary.snapshotNames.isEmpty ? "none" : summary.snapshotNames.joined(separator: ", "))")
+        let segments = DiskBarModel.segments(for: summary, scannedBytes: scanned, scanName: name,
+                                             wholeVolume: whole, unreadableFolders: unreadable)
+        for segment in segments {
+            let percent = Double(segment.bytes) / Double(container.capacity) * 100
+            print(String(format: "  %-22@ %10@  %5.1f%%   ", segment.label as NSString, formatBytes(segment.bytes) as NSString, percent)
+                  + segment.detail)
+        }
+        let total = segments.reduce(0) { $0 + $1.bytes }
+        print("  slices add up to \(formatBytes(total)) of \(formatBytes(container.capacity))\(total == container.capacity ? " ✓" : " ✗")")
+        print("Full Disk Access: \(FullDiskAccess.isGranted() ? "granted" : "not granted") (for the process running this)")
+        if let output = renderOutput {
+            MainActor.assumeIsolated {
+                let view = DiskBar(summary: summary, segments: segments)
+                    .frame(width: 1100)
+                    .background(Color(white: 0.97))
+                    .environment(\.colorScheme, .light)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.cgImage,
+                   let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: (output as NSString).expandingTildeInPath))
+                    print("Rendered disk bar → \(output)")
+                }
+            }
         }
     }
 

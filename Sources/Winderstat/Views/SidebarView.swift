@@ -136,7 +136,7 @@ struct OutlineRowView: View {
     }
 
     private func helpText(for node: FileNode) -> String {
-        var lines = [node.path,
+        var lines = [node.friendlyPath,
                      "On disk: \(formatBytes(node.allocatedSize))",
                      "Reclaimable: \(formatBytes(node.reclaimableSize))",
                      "File size: \(formatBytes(node.logicalSize))"]

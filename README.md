@@ -18,6 +18,7 @@ The same binary has two headless modes, useful for checking numbers without the 
 build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents          # totals + largest items; compare with `du -sk`
 build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents --engine posix   # same, using the simple reference scanner
 build/Winderstat.app/Contents/MacOS/Winderstat --bench ~/Documents         # time both scanners, check they agree
+build/Winderstat.app/Contents/MacOS/Winderstat --disk ~/Documents --png bar.png   # disk bar numbers (+ image)
 build/Winderstat.app/Contents/MacOS/Winderstat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
 ```
 
@@ -30,6 +31,8 @@ WINDERSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 
 ## Using the app
 
+- **Scan Macintosh HD** (the big button, or the Scan Folder menu) for the whole startup disk. The **disk bar** at the top always shows the whole disk: your scan, the rest, macOS, system volumes and free space.
+- **Full Disk Access:** without it, macOS hides some folders (Mail, Messages, app data). The orange banner links to the setting. Since the build is ad-hoc signed, the grant likely needs redoing after each rebuild.
 - **Pick a folder:** the **Scan Folder** toolbar menu (quick locations, recent folders, Choose Folder…), ⌘O, or drag a folder onto the window.
 - **Left (list):** everything in the current folder, largest first. Click the chevrons to expand. Double-click a folder to zoom into it.
 - **Right (treemap):** each block is a file, sized by space on disk and colored by type. Hover to identify, click to select (the list jumps to it), double-click to zoom in one level.
@@ -48,6 +51,9 @@ Nothing is ever deleted. Phase 1 is read-only.
 | `Scanner/POSIXScanner.swift` | The simple single-threaded `readdir` + `fstatat` scanner from Phase 1, kept as the reference the fast one is tested against. |
 | `Scanner/ScanTypes.swift` | Stats, progress, errors. |
 | `Scanner/SharingTracker.swift` | Hard links and APFS clones: counts hard links once (alphabetically-first path), works out **reclaimable** size, reads clone attributes, and handles the compressed-file, resource-fork and read-only-volume quirks. |
+| `Disk/DiskLayout.swift` | Reads APFS container/volume usage (`diskutil apfs list`), purgeable space and snapshots; splits the disk into bar slices that always sum to capacity. |
+| `Disk/Firmlinks.swift` | Maps Data-volume paths to familiar ones (`/System/Volumes/Data/Users` → `/Users`), and the Full Disk Access check. |
+| `Views/DiskBarView.swift` | The disk bar and the Full Disk Access banner. |
 | `Tests/WinderstatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
 | `Model/FileCategory.swift` | Extension → category → color. |

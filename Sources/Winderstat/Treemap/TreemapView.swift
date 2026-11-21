@@ -158,7 +158,7 @@ private struct HoverInfoBar: View {
                         .foregroundStyle(.secondary)
                         .help("Shares blocks with clones or hard links; deleting it frees only this much.")
                 }
-                Text(tile.node.path).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                Text(tile.node.friendlyPath).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             } else {
                 Text("Hover a block to see what it is · click to select · double-click to zoom in")
                     .foregroundStyle(.secondary)

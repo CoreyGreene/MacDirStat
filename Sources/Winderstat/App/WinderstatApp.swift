@@ -7,11 +7,18 @@ enum Main {
         // Command-line modes, handy for checking numbers without the UI:
         //   Winderstat --scan <folder> [--engine posix]
         //   Winderstat --bench <folder>
+        //   Winderstat --disk [folder] [--png out.png]   disk bar numbers (optionally with a scan placed in it)
         //   Winderstat --render <folder> <output.png> [--measure onDisk|reclaimable|logical]
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
             let engine = args.firstIndex(of: "--engine").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "fast"
             CLI.scan(args[i + 1], engine: engine)
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--disk") {
+            let folder = i + 1 < args.count && !args[i + 1].hasPrefix("--") ? args[i + 1] : nil
+            let output = args.firstIndex(of: "--png").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+            CLI.disk(scanning: folder, renderOutput: output)
             exit(0)
         }
         if let i = args.firstIndex(of: "--bench"), i + 1 < args.count {

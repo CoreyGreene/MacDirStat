@@ -68,12 +68,21 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 - **Real-world payoff:** `model-bench` is **95 GB on disk but only about 5 GB reclaimable**. Every test is an APFS clone of `results/base-…` (2 × 2.44 GB). `repos` overall: 163 GB on disk, about 60 GB reclaimable.
 - Known limit: an *edited* clone gets a new clone ID, so it can't be linked back to its family. A folder whose family has an edited member *outside* it may look slightly more reclaimable than it is.
 
-### Session 2.3: Whole-disk scan + the honest disk bar
-- [ ] **Scan "Macintosh HD":** scan the Data volume and skip firmlinked duplicates, so nothing is counted twice.
-- [ ] **Disk bar** across the top: *files we scanned · unreadable · local snapshots (`tmutil listlocalsnapshots`) · purgeable · system volume · free*. It should add up to `df` totals, with the gaps named.
-- [ ] **Full Disk Access onboarding:** detect whether it's granted (try reading a known protected path), and show a one-time sheet with a button to the right settings pane.
-- **Done when:** a whole-disk scan's buckets add up to `df` within 1%, with every gap labeled.
-- 🧭 **You decide:** scan the whole disk by default on launch, or keep folder-first?
+### Session 2.3: Whole-disk scan + the honest disk bar ✅ (2026-11-21)
+- [x] **Scan Macintosh HD:** walks the Data volume (`/System/Volumes/Data`) directly, so firmlinked folders aren't counted twice. Paths display as `/Users/…` (read from `/usr/share/firmlinks`). Picking `/` scans the Data volume.
+- [x] **Disk bar** across the top, from `diskutil apfs list`: *your scan · rest of Data (or "not seen by scan") · macOS · system support volumes (Preboot, VM, Recovery, Update) · APFS overhead · free*, plus the purgeable amount. Slices always sum to the disk's capacity, and every slice's tooltip explains it.
+- [x] **Full Disk Access** check (opening the privacy database) and a banner: Open Settings, Check Again, Relaunch, Not Now.
+- [x] CLI: `--disk [folder] [--png out.png]` prints and renders the bar. 29 tests, including diskutil parsing, slices summing to capacity, firmlink mapping, and a live check against `df`.
+- **Verified on this Mac:**
+  - Whole-disk scan: **1.18M items in 4.0 s** (busy machine), **228 MB** of memory.
+  - On-disk total within **7 MB of `du -skx`** (0.0015%, live churn). Same 682 unreadable folders as `du`.
+  - Data volume: diskutil 456.1 GB = `df` 456.09 GB. Container overhead 207 MB.
+- **What the bar shows:** 393 GB of files (clones once) · **63 GB not seen** (mostly the ~685 folders blocked without Full Disk Access; the Data volume has no snapshots) · macOS 14 GB · support volumes 38 GB (**Preboot 20 GB**, VM 13 GB) · 486 GB free (+14 GB purgeable).
+- 🧭 Decided for now: keep folder-first, with a prominent **Scan Macintosh HD** button. Easy to flip later.
+- ⏳ **Needs you:** grant Full Disk Access to `build/Winderstat.app` and confirm the "not seen" slice shrinks. Note: the build is ad-hoc signed, so macOS will likely forget the grant after each rebuild. A stable self-signed certificate would fix that (see below).
+
+### Session 2.4 (small follow-up): stable code signing
+- [ ] Sign `build-app.sh` builds with a local self-signed "Winderstat Dev" certificate, so Full Disk Access survives rebuilds.
 
 ---
 
@@ -187,9 +196,5 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**Phase 2, Session 2.3: whole-disk scan + the honest disk bar.**
-- Scan "Macintosh HD" without counting firmlinked system folders twice.
-- A top bar splitting the disk into files / unreadable / local snapshots / purgeable / system / free that adds up to `df`.
-- Full Disk Access onboarding (also fixes the slow `~/Library/Group Containers` scan).
-
-Work continues on branch `phase-2-numbers`.
+1. **You:** grant Full Disk Access (System Settings › Privacy & Security › Full Disk Access › + › `build/Winderstat.app`), relaunch, scan Macintosh HD, and check that "Not seen by scan" drops.
+2. Then merge `phase-2-numbers` into `main` (Phase 2 complete), optionally do Session 2.4 (stable signing), and start **Phase 3: Safe cleanup**.

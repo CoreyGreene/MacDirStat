@@ -39,17 +39,29 @@ final class AppModel {
     private(set) var revealToken = 0
 
     private(set) var recents: [URL] = []
+
+    // Disk-wide state
+    private(set) var diskSummary: DiskSummary?
+    private(set) var hasFullDiskAccess = FullDiskAccess.isGranted()
+    var fullDiskAccessBannerDismissed = false
+
+    /// True when the current scan covers the whole Data volume ("Macintosh HD").
+    var isWholeDiskScan: Bool { scannedURL.map { Firmlinks.isDataVolumeRoot($0.path) } ?? false }
+    /// True when the current scan is on the startup disk's Data volume (so it fits in the disk bar).
+    private(set) var scanIsOnDataVolume = false
     @ObservationIgnored private var activeProgress: ScanProgress?
     @ObservationIgnored private let recentsKey = "recentFolders"
 
     init() {
         recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).map { URL(fileURLWithPath: $0) }
+        refreshDisk()
         measure = UserDefaults.standard.string(forKey: "sizeMeasure").flatMap(SizeMeasure.init(rawValue:)) ?? .onDisk
     }
 
     let quickLocations: [QuickLocation] = {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let candidates = [
+            QuickLocation(name: "Macintosh HD", symbol: "internaldrive", url: URL(fileURLWithPath: DiskLayout.dataVolumePath)),
             QuickLocation(name: "Home", symbol: "house", url: home),
             QuickLocation(name: "Desktop", symbol: "menubar.dock.rectangle", url: home.appending(path: "Desktop")),
             QuickLocation(name: "Documents", symbol: "doc", url: home.appending(path: "Documents")),
@@ -70,8 +82,10 @@ final class AppModel {
         activeProgress = progress
 
         var isDirectory: ObjCBool = false
-        let target = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+        var target = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
             ? url.deletingLastPathComponent() : url
+        // "/" is the sealed system volume; the files people mean live on the Data volume.
+        if target.path == "/" { target = URL(fileURLWithPath: DiskLayout.dataVolumePath) }
 
         scannedURL = target
         scanRoot = nil
@@ -104,6 +118,9 @@ final class AppModel {
                 self.scanRoot = root
                 self.zoomRoot = root
                 self.stats = stats
+                self.scanIsOnDataVolume = DiskLayout.device(for: path) == DiskLayout.device(for: DiskLayout.dataVolumePath)
+                self.refreshDisk()
+                self.hasFullDiskAccess = FullDiskAccess.isGranted()
             } catch ScanError.cancelled {
                 // Superseded or cancelled by the user.
             } catch {
@@ -212,12 +229,43 @@ final class AppModel {
 
     func copyPath(_ node: FileNode) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(node.path, forType: .string)
+        NSPasteboard.general.setString(node.friendlyPath, forType: .string)
+    }
+
+    // MARK: Disk & permissions
+
+    func refreshDisk() {
+        Task.detached(priority: .utility) {
+            let summary = DiskLayout.load()
+            await MainActor.run { self.diskSummary = summary }
+        }
+    }
+
+    func diskSegments() -> [DiskSegment] {
+        guard let diskSummary else { return [] }
+        let scanned = scanIsOnDataVolume ? scanRoot?.reclaimableSize : nil
+        return DiskBarModel.segments(for: diskSummary, scannedBytes: scanned,
+                                     scanName: scanRoot?.displayName ?? "",
+                                     wholeVolume: isWholeDiskScan,
+                                     unreadableFolders: stats?.unreadablePaths.count ?? 0)
     }
 
     func openFullDiskAccessSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-            NSWorkspace.shared.open(url)
+        FullDiskAccess.openSettings()
+    }
+
+    func recheckFullDiskAccess() {
+        hasFullDiskAccess = FullDiskAccess.isGranted()
+    }
+
+    /// macOS often applies a new Full Disk Access grant only after the app restarts.
+    func relaunch() {
+        let bundle = Bundle.main.bundleURL
+        guard bundle.pathExtension == "app" else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: bundle, configuration: configuration) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }
 }

@@ -10,6 +10,9 @@ struct ContentView: View {
                 ScanningView()
             } else if model.scanRoot != nil {
                 VStack(spacing: 0) {
+                    FullDiskAccessBanner()
+                    DiskBarView()
+                    Divider()
                     HSplitView {
                         SidebarView()
                             .frame(minWidth: 320, idealWidth: 440, maxWidth: 700)
@@ -26,11 +29,16 @@ struct ContentView: View {
                     StatusBar()
                 }
             } else {
-                EmptyStateView()
+                VStack(spacing: 0) {
+                    FullDiskAccessBanner()
+                    DiskBarView()
+                    Divider()
+                    EmptyStateView()
+                }
             }
         }
-        .navigationTitle(model.scannedURL?.lastPathComponent ?? "Winderstat")
-        .navigationSubtitle(model.scannedURL?.path ?? "")
+        .navigationTitle(model.isWholeDiskScan ? "Macintosh HD" : (model.scannedURL?.lastPathComponent ?? "Winderstat"))
+        .navigationSubtitle(model.scannedURL.map { Firmlinks.shared.displayPath($0.path) } ?? "")
         .toolbar {
             ToolbarItem {
                 @Bindable var model = model
@@ -92,7 +100,7 @@ struct LocationMenu: View {
             if !model.recents.isEmpty {
                 Section("Recent") {
                     ForEach(model.recents, id: \.path) { url in
-                        Button(url.path) { model.scan(url) }
+                        Button(Firmlinks.isDataVolumeRoot(url.path) ? "Macintosh HD" : url.path) { model.scan(url) }
                     }
                 }
             }
@@ -118,8 +126,17 @@ struct EmptyStateView: View {
                 Text("Drop a folder anywhere in this window, or choose one below.")
                     .foregroundStyle(.secondary)
             }
+            Button {
+                model.scan(URL(fileURLWithPath: DiskLayout.dataVolumePath))
+            } label: {
+                Label("Scan Macintosh HD", systemImage: "internaldrive")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .help("Scans every file on the startup disk's Data volume (system files are shown as one block in the bar above).")
             HStack(spacing: 10) {
-                ForEach(model.quickLocations) { location in
+                ForEach(model.quickLocations.filter { $0.name != "Macintosh HD" }) { location in
                     Button { model.scan(location.url) } label: {
                         Label(location.name, systemImage: location.symbol)
                     }
@@ -127,15 +144,13 @@ struct EmptyStateView: View {
                 }
             }
             Button("Choose Folder…") { model.chooseFolder() }
-                .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
 
             if !model.recents.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Recent").font(.headline).foregroundStyle(.secondary)
                     ForEach(model.recents.prefix(5), id: \.path) { url in
-                        Button(url.path) { model.scan(url) }
+                        Button(Firmlinks.isDataVolumeRoot(url.path) ? "Macintosh HD" : url.path) { model.scan(url) }
                             .buttonStyle(.link)
                     }
                 }
@@ -153,10 +168,11 @@ struct ScanningView: View {
     var body: some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.large)
-            Text("Scanning \(model.scannedURL?.lastPathComponent ?? "")…").font(.title3.weight(.semibold))
+            Text("Scanning \(model.isWholeDiskScan ? "Macintosh HD" : (model.scannedURL?.lastPathComponent ?? ""))…")
+                .font(.title3.weight(.semibold))
             Text("\(model.progressFiles.formatted()) files · \(formatBytes(model.progressBytes))")
                 .monospacedDigit()
-            Text(model.progressPath)
+            Text(Firmlinks.shared.displayPath(model.progressPath))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
