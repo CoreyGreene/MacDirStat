@@ -49,6 +49,17 @@ final class AppModel {
     var isWholeDiskScan: Bool { scannedURL.map { Firmlinks.isDataVolumeRoot($0.path) } ?? false }
     /// True when the current scan is on the startup disk's Data volume (so it fits in the disk bar).
     private(set) var scanIsOnDataVolume = false
+
+    // Cleanup
+    /// Set to show the Move to Trash confirmation sheet.
+    var pendingCleanup: CleanupPlan?
+    /// Bumped whenever the tree changes without a rescan, so views redraw.
+    private(set) var treeVersion = 0
+    private(set) var isCleaning = false
+    private(set) var cleanupMessage: String?
+    /// A cleanup removed files that shared blocks with others; reclaimable sizes need a rescan to be exact.
+    private(set) var sizesMayBeStale = false
+    @ObservationIgnored var trasher: Trasher = SystemTrash()
     @ObservationIgnored private var activeProgress: ScanProgress?
     @ObservationIgnored private let recentsKey = "recentFolders"
 
@@ -94,6 +105,8 @@ final class AppModel {
         expanded = []
         stats = nil
         errorMessage = nil
+        cleanupMessage = nil
+        sizesMayBeStale = false
         isScanning = true
         progressFiles = 0
         progressBytes = 0
@@ -232,6 +245,43 @@ final class AppModel {
         NSPasteboard.general.setString(node.friendlyPath, forType: .string)
     }
 
+    // MARK: Cleanup
+
+    /// Opens the confirmation sheet for moving `nodes` to the Trash.
+    func requestTrash(_ nodes: [FileNode]) {
+        guard !nodes.isEmpty, !isCleaning else { return }
+        pendingCleanup = CleanupPlan.make(for: nodes, scanRoot: scanRoot)
+    }
+
+    func performCleanup(_ plan: CleanupPlan) {
+        guard let scanRoot, !plan.items.isEmpty else { return }
+        isCleaning = true
+        // Remember where to zoom back to if the zoomed folder is being removed.
+        let fallbackZoom: FileNode? = zoomRoot.flatMap { zoom in
+            plan.items.first { zoom === $0.node || zoom.isDescendant(of: $0.node) }?.node.parent
+        }
+        Task {
+            let result = await Cleanup.perform(plan, scanRoot: scanRoot, trasher: trasher)
+            if let fallbackZoom { zoomRoot = fallbackZoom }
+            if let selection, plan.items.contains(where: { selection === $0.node || selection.isDescendant(of: $0.node) }) {
+                self.selection = nil
+            }
+            sizesMayBeStale = sizesMayBeStale || result.sizesMayBeStale
+            if !result.moved.isEmpty {
+                let count = result.moved.count
+                cleanupMessage = "Moved \(count == 1 ? "1 item" : "\(count) items") (\(formatBytes(result.bytesMoved))) to the Trash. "
+                    + "Empty the Trash to free about \(formatBytes(result.reclaimableMoved))."
+            }
+            if !result.failures.isEmpty {
+                errorMessage = "Couldn't move \(result.failures.count == 1 ? "1 item" : "\(result.failures.count) items") to the Trash:\n\n"
+                    + result.failures.map { "\($0.path): \($0.message)" }.joined(separator: "\n")
+            }
+            treeVersion += 1
+            isCleaning = false
+            refreshDisk()
+        }
+    }
+
     // MARK: Disk & permissions
 
     func refreshDisk() {
@@ -242,6 +292,7 @@ final class AppModel {
     }
 
     func diskSegments() -> [DiskSegment] {
+        _ = treeVersion // recompute after cleanups
         guard let diskSummary else { return [] }
         let scanned = scanIsOnDataVolume ? scanRoot?.reclaimableSize : nil
         return DiskBarModel.segments(for: diskSummary, scannedBytes: scanned,

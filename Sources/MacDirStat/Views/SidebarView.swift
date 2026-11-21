@@ -5,6 +5,7 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        let _ = model.treeVersion // redraw after cleanups
         let rows = model.visibleRows()
         let measure = model.measure
         let total = max(model.zoomRoot?.size(measure) ?? 1, 1)

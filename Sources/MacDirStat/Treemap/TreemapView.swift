@@ -94,6 +94,7 @@ struct TreemapView: View {
         let size: CGSize
         let root: ObjectIdentifier?
         let measure: SizeMeasure
+        let treeVersion: Int
     }
 
     var body: some View {
@@ -121,7 +122,8 @@ struct TreemapView: View {
                 .contextMenu {
                     if let node = hoverTile?.node { NodeMenu(node: node) }
                 }
-                .task(id: LayoutKey(size: geometry.size, root: model.zoomRoot?.id, measure: model.measure)) {
+                .task(id: LayoutKey(size: geometry.size, root: model.zoomRoot?.id, measure: model.measure,
+                                    treeVersion: model.treeVersion)) {
                     hoverTile = nil
                     if let root = model.zoomRoot {
                         tileSet = TileSet(root: root, size: geometry.size, measure: model.measure)

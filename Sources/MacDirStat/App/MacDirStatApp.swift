@@ -53,6 +53,13 @@ struct MacDirStatApp: App {
                     .keyboardShortcut("r")
                     .disabled(model.scannedURL == nil || model.isScanning)
             }
+            CommandGroup(after: .pasteboard) {
+                Button("Move to Trash…") {
+                    if let selection = model.selection { model.requestTrash([selection]) }
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.selection == nil || model.isCleaning)
+            }
             CommandMenu("Go") {
                 Button("Enclosing Folder") { model.zoomOut() }
                     .keyboardShortcut(.upArrow, modifiers: .command)

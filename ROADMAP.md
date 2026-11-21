@@ -90,17 +90,29 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 **Goal:** act on what you find, without ever losing something by accident.
 
-### Session 3.1: Move to Trash
-- [ ] Right-click → **Move to Trash** (single item or multi-select). Uses `FileManager.trashItem`, never a permanent delete.
-- [ ] **Confirmation sheet:** lists items and the total, and shows "Unique" space when clones are involved ("you'll get back 2.1 GB, not 8 GB").
-- [ ] **Guard rails:** block `/System`, `/usr`, `/bin` and SIP-protected paths. Extra warning for `~/Library`, app bundles and anything modified in the last 24 hours.
-- [ ] **Update in place:** subtract sizes up the tree and redraw, no rescan needed.
-- **Done when:** trashing a fixture file updates every ancestor's size correctly (test), and protected paths can't be trashed (test).
+### Session 3.1: Move to Trash ✅ (2026-11-21)
+- [x] Right-click → **Move to Trash…** in the list and the treemap, or **⌘⌫** on the selection. Uses `FileManager.trashItem`; nothing is ever permanently deleted.
+- [x] **Confirmation sheet:**
+  - each item with its path and size
+  - warnings with an "I've read the warnings" checkbox that must be ticked first
+  - what won't be moved, and why
+  - "Emptying the Trash would free about X", with the clone/hard-link difference spelled out
+- [x] **Guard rails** (`DeletionPolicy`), judged on the familiar path:
+  - **Blocked:** `/System`, `/usr` (except `/usr/local`), `/bin`, `/sbin`, `/private`; read-only volumes; items already in the Trash; the scanned folder itself; standard folders (Home, Desktop, Documents, Downloads, `~/Library`, `/Applications`, `/Library`, `/Users`…).
+  - **Warnings:** `~/Library`, `/Library`, **iCloud Drive** (removes it on all devices), apps, **git repositories**, anything changed in the last 24 hours.
+- [x] **Update in place** (`TreeEditor`): sizes subtracted up the tree. If the Trash is inside the scan, the item reappears there. If removed items shared blocks with clones or hard links, the status bar offers "Rescan for exact sizes".
+- [x] Failures (no permission, already gone) are reported per item; the rest still move.
+- **Result:** 42 tests.
+  - Ancestor totals after trashing match a fresh scan exactly.
+  - Protected paths are blocked.
+  - Partial failure is handled.
+  - Tests use a fake Trash, plus one real Trash round trip that puts its file back.
+  - I broke the size updates and the `/usr` block on purpose, and the tests caught both.
 
 ### Session 3.2: Undo + inspection
 - [ ] **⌘Z undo:** move the item back from the Trash to its original path.
 - [ ] **Quick Look** on spacebar, and an **Open** action.
-- [ ] **Multi-select** in the list (⇧/⌘ click) with a running total in the status bar.
+- [ ] **Multi-select** in the list (⇧/⌘ click) with a running total in the status bar. (The cleanup code already handles several items; only the selection UI is missing.)
 - 🧭 **You decide:** allow "Delete Immediately" (skipping the Trash) behind a setting, or never?
 
 ---
@@ -197,8 +209,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**Phase 2 is complete** and merged to `main`. Re-grant Full Disk Access to `build/MacDirStat.app`: the rename means a new app name, bundle ID and signature.
+**You:** try Move to Trash on something you don't need, and check the sheet's numbers and warnings read right. Re-grant Full Disk Access first if macOS forgot it after the rebuild.
 
-Then either:
-- **Session 2.4 (small):** stable code signing, so Full Disk Access survives rebuilds, or
-- **Phase 3, Session 3.1:** Move to Trash with a confirmation sheet and guard rails. Start a `phase-3-cleanup` branch.
+**Then Phase 3, Session 3.2:** ⌘Z undo (put back from Trash), Quick Look on spacebar, multi-select. Includes the 🧭 decision on "Delete Immediately". Still on branch `phase-3-cleanup`.

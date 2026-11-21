@@ -41,7 +41,7 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 - **Size by** (toolbar): On Disk (like `du`), Reclaimable (what deleting would actually free, with APFS clones counted once), or File Size (like Finder). Striped blocks share their space with clones.
 - **Status bar:** totals, unreadable folders (click for the list and a Full Disk Access shortcut), hard links, iCloud-only files.
 
-Nothing is ever deleted. Phase 1 is read-only.
+- **Move to Trash…** (right-click, or ⌘⌫ on the selection): a confirmation sheet lists what goes, warns about risky spots (`~/Library`, iCloud Drive, git repos, apps, recent changes), refuses system and standard folders, and shows how much emptying the Trash would actually free. Nothing is ever deleted permanently; MacDirStat only moves things to the Trash.
 
 ## Code map
 
@@ -54,6 +54,10 @@ Nothing is ever deleted. Phase 1 is read-only.
 | `Disk/DiskLayout.swift` | Reads APFS container/volume usage (`diskutil apfs list`), purgeable space and snapshots; splits the disk into bar slices that always sum to capacity. |
 | `Disk/Firmlinks.swift` | Maps Data-volume paths to familiar ones (`/System/Volumes/Data/Users` → `/Users`), and the Full Disk Access check. |
 | `Views/DiskBarView.swift` | The disk bar and the Full Disk Access banner. |
+| `Cleanup/DeletionPolicy.swift` | What may be moved to the Trash (blocked areas, warnings). |
+| `Cleanup/CleanupPlan.swift` | Turns a selection into a plan for the confirmation sheet; `TreeEditor` updates the tree's totals after a move. |
+| `Cleanup/Trasher.swift` | Moves items to the real Trash (or a fake one in tests) and reports results. |
+| `Views/CleanupSheet.swift` | The Move to Trash confirmation sheet. |
 | `Tests/MacDirStatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
 | `Model/FileCategory.swift` | Extension → category → color. |

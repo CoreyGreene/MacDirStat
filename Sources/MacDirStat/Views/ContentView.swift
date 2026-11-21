@@ -75,7 +75,10 @@ struct ContentView: View {
                     .allowsHitTesting(false)
             }
         }
-        .alert("Scan failed", isPresented: Binding(
+        .sheet(item: Binding(get: { model.pendingCleanup }, set: { model.pendingCleanup = $0 })) { plan in
+            CleanupSheet(plan: plan)
+        }
+        .alert(model.errorMessage?.hasPrefix("Couldn't move") == true ? "Move to Trash" : "Scan failed", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
         )) {
@@ -212,6 +215,7 @@ struct BreadcrumbBar: View {
                 }
             }
             Spacer(minLength: 8)
+            let _ = model.treeVersion
             if let zoomRoot = model.zoomRoot {
                 Text("\(formatBytes(zoomRoot.size(model.measure))) \(model.measure.label.lowercased()) · \(zoomRoot.fileCount.formatted()) files")
                     .monospacedDigit()
@@ -230,6 +234,16 @@ struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
+            let _ = model.treeVersion
+            if let message = model.cleanupMessage {
+                Label(message, systemImage: "trash").foregroundStyle(.primary)
+                if model.sizesMayBeStale {
+                    Button("Rescan for exact sizes") { model.rescan() }
+                        .buttonStyle(.link)
+                        .help("Some removed items shared space with clones or hard links, which changes other files' reclaimable sizes.")
+                }
+                Divider().frame(height: 12)
+            }
             if let stats = model.stats, let root = model.scanRoot {
                 Text("\(stats.files.formatted()) files · \(stats.directories.formatted()) folders · "
                      + "\(formatBytes(root.allocatedSize)) on disk · \(formatBytes(root.reclaimableSize)) reclaimable · "
@@ -301,5 +315,8 @@ struct NodeMenu: View {
                 .disabled(node.children.isEmpty)
             Button("Scan This Folder Only") { model.scan(URL(fileURLWithPath: node.path)) }
         }
+        Divider()
+        Button("Move to Trash…", role: .destructive) { model.requestTrash([node]) }
+            .disabled(model.isCleaning)
     }
 }
