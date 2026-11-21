@@ -53,11 +53,20 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
   ⚠️ `~/Library` is limited by macOS privacy checks, not the scanner: `Group Containers` holds 3 readable files but 108 protected folders, at ~9 ms each in the system's permission check. Session 2.3 (Full Disk Access) should mostly remove that.
 
-### Session 2.2: APFS honesty
-- [ ] **Clones:** read `ATTR_CMNEXT_PRIVATESIZE` (the bytes a file *doesn't* share with clones). Show "On disk" vs "Unique" (the space you'd actually get back by deleting).
-- [ ] **Compression:** show logical vs on-disk side by side (`/Applications` is 23.9 GB logical but 16.0 GB on disk).
-- [ ] **iCloud placeholders:** dimmed or hatched blocks in the treemap.
-- **Done when:** the fixture's clone pair shows full size each but tiny unique size; the UI explains the difference in a tooltip.
+### Session 2.2: APFS honesty ✅ (2026-11-21)
+- [x] **Reclaimable size** for every file and folder: the space deleting it would actually free.
+  - Unedited clones free nothing on their own. A folder holding a *whole* clone family (or every name of a hard link) gets one copy back.
+  - Reads APFS's private size, clone ID, clone family count and "may share blocks" flag.
+- [x] **Size by** switch in the toolbar: **On Disk** (like `du`) · **Reclaimable** · **File Size** (like Finder). Drives the list, the treemap, the breadcrumb and the hover bar.
+- [x] Treemap: **striped** blocks share most of their space with clones. **Dimmed + striped** blocks are iCloud-only. Legend and tooltips explain both.
+- [x] Fixture gained a clone family, an edited clone and a family split across folders. 23 tests.
+- **Found along the way** (each by comparing against the reference scanner on real folders):
+  - Private size is costly when 18 threads ask at once. The fast scanner now asks only for flagged files that aren't unedited clones (/Applications stayed at about 0.45 s instead of 1.5 s).
+  - APFS reports private = 0 for **compressed** files and **resource-fork** data (e.g. a custom `Icon\r`), though nothing is shared. Both are handled.
+  - The sealed **system volume** (`/usr`, `/System`) is read-only, so its reclaimable size is 0.
+- **Result:** about 1.1M unchanged files across `/Applications`, `/Library`, `~/Library`, `/usr`, `/opt`, `/System/Library/Frameworks` and `repos` match the reference exactly, reclaimable size included.
+- **Real-world payoff:** `model-bench` is **95 GB on disk but only about 5 GB reclaimable**. Every test is an APFS clone of `results/base-…` (2 × 2.44 GB). `repos` overall: 163 GB on disk, about 60 GB reclaimable.
+- Known limit: an *edited* clone gets a new clone ID, so it can't be linked back to its family. A folder whose family has an edited member *outside* it may look slightly more reclaimable than it is.
 
 ### Session 2.3: Whole-disk scan + the honest disk bar
 - [ ] **Scan "Macintosh HD":** scan the Data volume and skip firmlinked duplicates, so nothing is counted twice.
@@ -178,4 +187,9 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**Phase 2, Session 2.2: APFS honesty.** Read `ATTR_CMN_EXT`/`ATTR_CMNEXT_PRIVATESIZE` in the bulk scanner for "unique" size (the fixture already has a clone pair to test against), show logical vs on-disk, and draw iCloud placeholders differently. Work continues on branch `phase-2-numbers`.
+**Phase 2, Session 2.3: whole-disk scan + the honest disk bar.**
+- Scan "Macintosh HD" without counting firmlinked system folders twice.
+- A top bar splitting the disk into files / unreadable / local snapshots / purgeable / system / free that adds up to `df`.
+- Full Disk Access onboarding (also fixes the slow `~/Library/Group Containers` scan).
+
+Work continues on branch `phase-2-numbers`.

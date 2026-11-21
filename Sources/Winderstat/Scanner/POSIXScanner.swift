@@ -16,7 +16,7 @@ final class POSIXScanner {
 
     private let progress: ScanProgress?
     private var stats = ScanStats()
-    private let hardLinks = HardLinkGroups()
+    private let sharing = SharingTracker()
     private var rootDevice: Int32 = 0
 
     init(progress: ScanProgress? = nil) {
@@ -34,17 +34,19 @@ final class POSIXScanner {
         if (info.st_mode & S_IFMT) == S_IFDIR {
             root = FileNode(name: path, kind: .directory)
             root.allocatedSize = Int64(info.st_blocks) * 512
+            root.reclaimableSize = root.allocatedSize
             root.modified = Int64(info.st_mtimespec.tv_sec)
             root.accessed = Int64(info.st_atimespec.tv_sec)
             stats.directories += 1
             try scanDirectory(root, path: path)
-            stats.hardLinkDuplicates = hardLinks.resolve()
+            stats.hardLinkDuplicates = sharing.resolve()
             DirectoryScanner.finalize(root)
         } else {
             root = FileNode(name: path, kind: .file)
-            record(file: root, info: info)
+            record(file: root, info: info, path: path)
         }
 
+        if ReadOnlyVolume.contains(path) { ReadOnlyVolume.clearReclaimable(root) }
         stats.duration = Date().timeIntervalSince(start)
         return (root, stats)
     }
@@ -79,6 +81,7 @@ final class POSIXScanner {
                 }
                 let child = FileNode(name: name, kind: .directory)
                 child.allocatedSize = Int64(info.st_blocks) * 512 // the folder entry itself
+                child.reclaimableSize = child.allocatedSize
                 child.modified = Int64(info.st_mtimespec.tv_sec)
                 child.accessed = Int64(info.st_atimespec.tv_sec)
                 stats.directories += 1
@@ -86,7 +89,7 @@ final class POSIXScanner {
                 subdirectories.append((child, childPath))
             } else {
                 let child = FileNode(name: name, kind: type == S_IFLNK ? .symlink : .file)
-                record(file: child, info: info)
+                record(file: child, info: info, path: childPath)
                 children.append(child)
             }
         }
@@ -101,9 +104,20 @@ final class POSIXScanner {
         node.children = children
     }
 
-    private func record(file node: FileNode, info: stat) {
+    private func record(file node: FileNode, info: stat, path: String) {
         let allocated = Int64(info.st_blocks) * 512
-        if info.st_nlink > 1 { hardLinks.add(node, device: info.st_dev, inode: info.st_ino) }
+        // One extra getattrlist per file for clone details: slow, but independent of the bulk parser.
+        let clone = CloneAttributes.query(path: path)
+        let privateBytes = CloneAttributes.reclaimableBytes(onDisk: allocated, dataForkOnDisk: clone.dataForkOnDisk,
+                                                            bsdFlags: info.st_flags, info: clone.info)
+        node.reclaimableSize = privateBytes
+        if info.st_nlink > 1 {
+            sharing.addHardLink(node, device: info.st_dev, inode: info.st_ino, linkCount: Int(info.st_nlink),
+                                privateBytes: privateBytes)
+        } else if clone.info.familySize > 1 {
+            sharing.addClone(node, device: info.st_dev, cloneID: clone.info.cloneID, familySize: clone.info.familySize,
+                             sharedBytes: allocated - privateBytes)
+        }
         if info.st_flags & Self.datalessFlag != 0 {
             node.isCloudPlaceholder = true
             stats.cloudPlaceholders += 1

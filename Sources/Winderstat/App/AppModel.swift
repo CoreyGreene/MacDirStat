@@ -31,6 +31,10 @@ final class AppModel {
     private(set) var zoomRoot: FileNode?
     var selection: FileNode?
     private(set) var expanded: Set<ObjectIdentifier> = []
+    /// Which size the list and treemap show.
+    var measure: SizeMeasure = .onDisk {
+        didSet { UserDefaults.standard.set(measure.rawValue, forKey: "sizeMeasure") }
+    }
     /// Bumped when the treemap selects something the sidebar should scroll to.
     private(set) var revealToken = 0
 
@@ -40,6 +44,7 @@ final class AppModel {
 
     init() {
         recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).map { URL(fileURLWithPath: $0) }
+        measure = UserDefaults.standard.string(forKey: "sizeMeasure").flatMap(SizeMeasure.init(rawValue:)) ?? .onDisk
     }
 
     let quickLocations: [QuickLocation] = {
@@ -180,17 +185,22 @@ final class AppModel {
         if expanded.contains(node.id) { expanded.remove(node.id) } else { expanded.insert(node.id) }
     }
 
-    /// The sidebar's rows: the zoomed folder's contents, plus the contents of any expanded folders.
+    /// The sidebar's rows: the zoomed folder's contents, plus the contents of any expanded folders,
+    /// largest first by the current measure.
     func visibleRows() -> [OutlineRow] {
         guard let zoomRoot else { return [] }
+        let measure = measure
+        func ordered(_ children: [FileNode]) -> [FileNode] {
+            measure == .onDisk ? children : children.sorted { $0.size(measure) > $1.size(measure) }
+        }
         var rows: [OutlineRow] = []
         func add(_ node: FileNode, depth: Int) {
             rows.append(OutlineRow(node: node, depth: depth))
             if node.isDirectory, expanded.contains(node.id) {
-                for child in node.children { add(child, depth: depth + 1) }
+                for child in ordered(node.children) { add(child, depth: depth + 1) }
             }
         }
-        for child in zoomRoot.children { add(child, depth: 0) }
+        for child in ordered(zoomRoot.children) { add(child, depth: 0) }
         return rows
     }
 

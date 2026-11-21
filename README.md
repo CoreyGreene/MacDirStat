@@ -18,7 +18,7 @@ The same binary has two headless modes, useful for checking numbers without the 
 build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents          # totals + largest items; compare with `du -sk`
 build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents --engine posix   # same, using the simple reference scanner
 build/Winderstat.app/Contents/MacOS/Winderstat --bench ~/Documents         # time both scanners, check they agree
-build/Winderstat.app/Contents/MacOS/Winderstat --render ~/Documents out.png # draws the treemap to a PNG
+build/Winderstat.app/Contents/MacOS/Winderstat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
 ```
 
 ### Tests
@@ -35,6 +35,7 @@ WINDERSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 - **Right (treemap):** each block is a file, sized by space on disk and colored by type. Hover to identify, click to select (the list jumps to it), double-click to zoom in one level.
 - **Breadcrumb / ⌘↑:** go back up.
 - **Right-click** anything: Reveal in Finder, Copy Path, Zoom In, Scan This Folder Only.
+- **Size by** (toolbar): On Disk (like `du`), Reclaimable (what deleting would actually free, with APFS clones counted once), or File Size (like Finder). Striped blocks share their space with clones.
 - **Status bar:** totals, unreadable folders (click for the list and a Full Disk Access shortcut), hard links, iCloud-only files.
 
 Nothing is ever deleted. Phase 1 is read-only.
@@ -45,7 +46,8 @@ Nothing is ever deleted. Phase 1 is read-only.
 |---|---|
 | `Scanner/DirectoryScanner.swift` | The fast scanner: `getattrlistbulk` (batches of entries with attributes per system call) on a pool of worker threads. Size on disk = allocated bytes, rounded up to 512 like `du`. Symlinks not followed, other volumes and automounts skipped, iCloud placeholders flagged. |
 | `Scanner/POSIXScanner.swift` | The simple single-threaded `readdir` + `fstatat` scanner from Phase 1, kept as the reference the fast one is tested against. |
-| `Scanner/ScanTypes.swift` | Stats, progress, errors, and `HardLinkGroups` (counts each hard-linked file once, charged to its alphabetically-first path). |
+| `Scanner/ScanTypes.swift` | Stats, progress, errors. |
+| `Scanner/SharingTracker.swift` | Hard links and APFS clones: counts hard links once (alphabetically-first path), works out **reclaimable** size, reads clone attributes, and handles the compressed-file, resource-fork and read-only-volume quirks. |
 | `Tests/WinderstatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
 | `Model/FileCategory.swift` | Extension → category → color. |

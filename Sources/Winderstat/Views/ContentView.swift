@@ -32,6 +32,16 @@ struct ContentView: View {
         .navigationTitle(model.scannedURL?.lastPathComponent ?? "Winderstat")
         .navigationSubtitle(model.scannedURL?.path ?? "")
         .toolbar {
+            ToolbarItem {
+                @Bindable var model = model
+                Picker("Size by", selection: $model.measure) {
+                    ForEach(SizeMeasure.allCases) { measure in
+                        Text(measure.label).tag(measure).help(measure.explanation)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .help("What block and row sizes mean: On Disk (like du), Reclaimable (what deleting frees), File Size (like Finder)")
+            }
             ToolbarItemGroup {
                 LocationMenu()
                 Button {
@@ -187,7 +197,7 @@ struct BreadcrumbBar: View {
             }
             Spacer(minLength: 8)
             if let zoomRoot = model.zoomRoot {
-                Text("\(formatBytes(zoomRoot.allocatedSize)) · \(zoomRoot.fileCount.formatted()) files")
+                Text("\(formatBytes(zoomRoot.size(model.measure))) \(model.measure.label.lowercased()) · \(zoomRoot.fileCount.formatted()) files")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
@@ -206,7 +216,8 @@ struct StatusBar: View {
         HStack(spacing: 14) {
             if let stats = model.stats, let root = model.scanRoot {
                 Text("\(stats.files.formatted()) files · \(stats.directories.formatted()) folders · "
-                     + "\(formatBytes(root.allocatedSize)) on disk (\(formatBytes(root.logicalSize)) logical) · "
+                     + "\(formatBytes(root.allocatedSize)) on disk · \(formatBytes(root.reclaimableSize)) reclaimable · "
+                     + "\(formatBytes(root.logicalSize)) file size · "
                      + "scanned in \(String(format: "%.1f", stats.duration)) s")
                     .monospacedDigit()
 

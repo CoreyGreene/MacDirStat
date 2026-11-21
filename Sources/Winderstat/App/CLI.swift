@@ -14,6 +14,7 @@ enum CLI {
             print("Engine:   \(engine == "posix" ? "posix (reference)" : "fast (getattrlistbulk, parallel)")")
             print("Scanned:  \(root.path)")
             print("On disk:  \(root.allocatedSize / 1024) KiB (\(formatBytes(root.allocatedSize)))   ← compare with `du -sk`")
+            print("Reclaim:  \(root.reclaimableSize / 1024) KiB (\(formatBytes(root.reclaimableSize)))   ← space deleting it would free (clones counted once)")
             print("Logical:  \(formatBytes(root.logicalSize))")
             print("Files:    \(stats.files)   Folders: \(stats.directories)   Time: \(String(format: "%.2f", stats.duration))s")
             print("Unreadable folders: \(stats.unreadablePaths.count)   Hard-link duplicates: \(stats.hardLinkDuplicates)   "
@@ -22,7 +23,8 @@ enum CLI {
             for child in root.children.prefix(15) {
                 let kib = String(child.allocatedSize / 1024)
                 let pad = String(repeating: " ", count: max(0, 12 - kib.count))
-                print("\(pad)\(kib) KiB  \(child.name)\(child.isDirectory ? "/" : "")")
+                let unique = child.reclaimableSize < child.allocatedSize ? "   (reclaimable \(child.reclaimableSize / 1024) KiB)" : ""
+                print("\(pad)\(kib) KiB  \(child.name)\(child.isDirectory ? "/" : "")\(unique)")
             }
         } catch {
             FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
@@ -57,12 +59,13 @@ enum CLI {
     }
 
     @MainActor
-    static func render(_ rawPath: String, to output: String, size: CGSize = CGSize(width: 1400, height: 900)) {
+    static func render(_ rawPath: String, to output: String, measure: SizeMeasure = .onDisk,
+                       size: CGSize = CGSize(width: 1400, height: 900)) {
         let path = (rawPath as NSString).expandingTildeInPath
         do {
             let (root, _) = try DirectoryScanner().scan(path: path)
             let start = Date()
-            let tileSet = TileSet(root: root, size: size)
+            let tileSet = TileSet(root: root, size: size, measure: measure)
             let layoutTime = Date().timeIntervalSince(start)
 
             let view = TreemapBaseLayer(tileSet: tileSet, asynchronous: false)

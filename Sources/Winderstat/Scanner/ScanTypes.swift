@@ -57,35 +57,3 @@ final class ScanProgress: @unchecked Sendable {
 
     var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
 }
-
-/// Hard links are one file with several names. Like `du`, we count the space once, but we charge it
-/// to the alphabetically-first path rather than to whichever name the scan happened to reach first.
-/// Parallel scans reach names in a different order every run, and stable attribution keeps
-/// scan-to-scan comparisons from showing phantom changes.
-final class HardLinkGroups: @unchecked Sendable {
-    private struct InodeKey: Hashable { let device: Int32; let inode: UInt64 }
-    private let lock = NSLock()
-    private var groups: [InodeKey: [FileNode]] = [:]
-
-    /// Record a file whose link count is > 1. Its `allocatedSize` should be its full size.
-    func add(_ node: FileNode, device: Int32, inode: UInt64) {
-        lock.lock(); defer { lock.unlock() }
-        groups[InodeKey(device: device, inode: inode), default: []].append(node)
-    }
-
-    /// Zeroes every name but the canonical one. Call before folder totals are computed.
-    /// Returns the number of extra names (duplicates).
-    func resolve() -> Int {
-        lock.lock(); defer { lock.unlock() }
-        var duplicates = 0
-        for (_, nodes) in groups where nodes.count > 1 {
-            let canonical = nodes.min { $0.path < $1.path }!
-            for node in nodes where node !== canonical {
-                node.allocatedSize = 0
-                node.isHardLinkDuplicate = true
-                duplicates += 1
-            }
-        }
-        return duplicates
-    }
-}

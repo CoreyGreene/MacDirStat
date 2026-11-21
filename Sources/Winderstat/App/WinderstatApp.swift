@@ -7,7 +7,7 @@ enum Main {
         // Command-line modes, handy for checking numbers without the UI:
         //   Winderstat --scan <folder> [--engine posix]
         //   Winderstat --bench <folder>
-        //   Winderstat --render <folder> <output.png>
+        //   Winderstat --render <folder> <output.png> [--measure onDisk|reclaimable|logical]
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
             let engine = args.firstIndex(of: "--engine").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "fast"
@@ -19,7 +19,8 @@ enum Main {
             exit(0)
         }
         if let i = args.firstIndex(of: "--render"), i + 2 < args.count {
-            MainActor.assumeIsolated { CLI.render(args[i + 1], to: args[i + 2]) }
+            let measure = args.firstIndex(of: "--measure").flatMap { $0 + 1 < args.count ? SizeMeasure(rawValue: args[$0 + 1]) : nil }
+            MainActor.assumeIsolated { CLI.render(args[i + 1], to: args[i + 2], measure: measure ?? .onDisk) }
             exit(0)
         }
         WinderstatApp.main()

@@ -10,7 +10,7 @@ import Darwin
 /// - Sizes, totals and sorting are done in one pass after all workers finish.
 ///
 /// Size rules (match `du`): on-disk size = allocated bytes rounded up to 512; hard links counted once
-/// (see `HardLinkGroups`);
+/// (see `SharingTracker`, which also works out reclaimable size for APFS clones);
 /// symlinks never followed; other volumes and automount triggers skipped; iCloud placeholders flagged.
 final class DirectoryScanner {
     private let progress: ScanProgress?
@@ -50,6 +50,7 @@ final class DirectoryScanner {
         if (info.st_mode & S_IFMT) == S_IFDIR {
             root = FileNode(name: path, kind: .directory)
             root.allocatedSize = Int64(info.st_blocks) * 512
+            root.reclaimableSize = root.allocatedSize
             root.modified = Int64(info.st_mtimespec.tv_sec)
             root.accessed = Int64(info.st_atimespec.tv_sec)
             stats.directories = 1
@@ -58,12 +59,16 @@ final class DirectoryScanner {
             shared.queue.push([(root, path)])
             stats.merge(runWorkers(shared))
             if progress?.isCancelled == true { throw ScanError.cancelled }
-            stats.hardLinkDuplicates = shared.hardLinks.resolve()
+            stats.hardLinkDuplicates = shared.sharing.resolve()
             Self.finalize(root)
         } else {
             // A single file: nothing to parallelize.
             root = FileNode(name: path, kind: (info.st_mode & S_IFMT) == S_IFLNK ? .symlink : .file)
             root.allocatedSize = Int64(info.st_blocks) * 512
+            let clone = CloneAttributes.query(path: path)
+            root.reclaimableSize = CloneAttributes.reclaimableBytes(onDisk: root.allocatedSize,
+                                                                    dataForkOnDisk: clone.dataForkOnDisk,
+                                                                    bsdFlags: info.st_flags, info: clone.info)
             root.logicalSize = Int64(info.st_size)
             root.modified = Int64(info.st_mtimespec.tv_sec)
             root.accessed = Int64(info.st_atimespec.tv_sec)
@@ -71,6 +76,7 @@ final class DirectoryScanner {
             stats.files = 1
         }
 
+        if ReadOnlyVolume.contains(path) { ReadOnlyVolume.clearReclaimable(root) }
         stats.duration = Date().timeIntervalSince(start)
         return (root, stats)
     }
@@ -102,19 +108,24 @@ final class DirectoryScanner {
     }
 
     /// Bottom-up pass: folder totals = own size + children; children sorted largest first.
+    /// Before this runs, a folder's `reclaimableSize` holds its own blocks plus any shared space
+    /// `SharingTracker` assigned to it.
     static func finalize(_ node: FileNode) {
         guard node.isDirectory else { return }
         var allocated = node.allocatedSize // the folder entry's own blocks
+        var reclaimable = node.reclaimableSize
         var logical: Int64 = 0
         var files = 0
         for child in node.children {
             finalize(child)
             allocated += child.allocatedSize
+            reclaimable += child.reclaimableSize
             logical += child.logicalSize
             files += child.fileCount
         }
         node.children.sort { $0.allocatedSize > $1.allocatedSize }
         node.allocatedSize = allocated
+        node.reclaimableSize = min(reclaimable, allocated)
         node.logicalSize = logical
         node.fileCount = files
     }
@@ -126,7 +137,7 @@ private final class SharedState: @unchecked Sendable {
     let rootDevice: Int32
     let progress: ScanProgress?
     let queue = WorkQueue()
-    let hardLinks = HardLinkGroups()
+    let sharing = SharingTracker()
 
     init(rootDevice: Int32, progress: ScanProgress?) {
         self.rootDevice = rootDevice
@@ -195,6 +206,7 @@ private enum Attr {
     static let fileLinkCount: UInt32 = 0x0000_0001
     static let fileAllocSize: UInt32 = 0x0000_0004
     static let fileDataLength: UInt32 = 0x0000_0200
+    static let fileDataAllocSize: UInt32 = 0x0000_0400
 
     static let mountPoint: UInt32 = 0x1 // DIR_MNTSTATUS_MNTPOINT
     static let mountTrigger: UInt32 = 0x2 // DIR_MNTSTATUS_TRIGGER (automount, e.g. /net)
@@ -255,13 +267,14 @@ private struct Worker {
         request.commonattr = Attr.cmnReturnedAttrs | Attr.cmnError | Attr.cmnName | Attr.cmnDevID | Attr.cmnObjType
             | Attr.cmnModTime | Attr.cmnAccTime | Attr.cmnFlags | Attr.cmnFileID
         request.dirattr = Attr.dirMountStatus | Attr.dirAllocSize
-        request.fileattr = Attr.fileLinkCount | Attr.fileAllocSize | Attr.fileDataLength
+        request.fileattr = Attr.fileLinkCount | Attr.fileAllocSize | Attr.fileDataLength | Attr.fileDataAllocSize
+        request.forkattr = CloneAttributes.bulkRequested // extended attrs ride in the fork slot (see options below)
 
         let prefix = path.hasSuffix("/") ? path : path + "/"
         var subfolders: [WorkQueue.Item] = []
 
         while true {
-            let count = getattrlistbulk(fd, &request, buffer, Worker.bufferSize, 0)
+            let count = getattrlistbulk(fd, &request, buffer, Worker.bufferSize, CloneAttributes.extendedOption)
             if count < 0 {
                 if errno == EINTR { continue }
                 // Partial read: keep what we got, flag the folder.
@@ -275,7 +288,7 @@ private struct Worker {
             for _ in 0..<count {
                 let length = Int(entry.loadUnaligned(as: UInt32.self))
                 defer { entry += length }
-                if let item = parseEntry(entry, into: node, pathPrefix: prefix) {
+                if let item = parseEntry(entry, into: node, pathPrefix: prefix, directoryFD: fd) {
                     subfolders.append(item)
                 }
             }
@@ -287,9 +300,10 @@ private struct Worker {
 
     /// Entry layout (each attribute present only if its bit is set in `returned`):
     /// length · returned attrs · error · name · devid · objtype · modtime · acctime · flags · fileid ·
-    /// [dir] mountstatus · allocsize · [file] linkcount · allocsize · datalength
+    /// [dir] mountstatus · allocsize · [file] linkcount · allocsize · datalength · dataallocsize ·
+    /// cloneid · extflags · clonerefcnt
     private mutating func parseEntry(_ entry: UnsafeMutableRawPointer, into parent: FileNode,
-                                     pathPrefix: String) -> WorkQueue.Item? {
+                                     pathPrefix: String, directoryFD: Int32) -> WorkQueue.Item? {
         var field = entry + MemoryLayout<UInt32>.size
         let returned = field.loadUnaligned(as: attribute_set_t.self)
         field += MemoryLayout<attribute_set_t>.size
@@ -338,6 +352,7 @@ private struct Worker {
             let child = FileNode(name: name, kind: .directory)
             child.parent = parent
             child.allocatedSize = Self.roundUpToBlock(allocated)
+            child.reclaimableSize = child.allocatedSize
             child.modified = modified
             child.accessed = accessed
             parent.children.append(child)
@@ -352,11 +367,27 @@ private struct Worker {
         if returned.fileattr & Attr.fileAllocSize != 0 { allocated = field.loadUnaligned(as: Int64.self); field += 8 }
         var logical: Int64 = 0
         if returned.fileattr & Attr.fileDataLength != 0 { logical = field.loadUnaligned(as: Int64.self); field += 8 }
+        var dataForkOnDisk: Int64?
+        if returned.fileattr & Attr.fileDataAllocSize != 0 { dataForkOnDisk = field.loadUnaligned(as: Int64.self); field += 8 }
+        var clone = CloneAttributes.parse(&field, returned: returned.forkattr)
+        if clone.mayShareBlocks {
+            clone.privateBytes = clone.familySize > 1
+                ? 0 // unedited clone: all of its blocks are shared with the family
+                : CloneAttributes.details(directoryFD: directoryFD, name: name).privateBytes
+        }
 
         let child = FileNode(name: name, kind: type == Attr.typeSymlink ? .symlink : .file)
         child.parent = parent
         let onDisk = Self.roundUpToBlock(allocated)
-        if linkCount > 1 { shared.hardLinks.add(child, device: device, inode: fileID) }
+        let privateBytes = CloneAttributes.reclaimableBytes(onDisk: onDisk, dataForkOnDisk: dataForkOnDisk,
+                                                            bsdFlags: flags, info: clone)
+        child.reclaimableSize = privateBytes
+        if linkCount > 1 {
+            shared.sharing.addHardLink(child, device: device, inode: fileID, linkCount: Int(linkCount), privateBytes: privateBytes)
+        } else if clone.familySize > 1 {
+            shared.sharing.addClone(child, device: device, cloneID: clone.cloneID, familySize: clone.familySize,
+                                    sharedBytes: onDisk - privateBytes)
+        }
         if flags & Attr.datalessFlag != 0 {
             child.isCloudPlaceholder = true
             stats.cloudPlaceholders += 1

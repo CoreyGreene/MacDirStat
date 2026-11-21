@@ -18,6 +18,11 @@ import Foundation
 ///       deep/d0/d1/…/d59/     60 levels deep, a file at the bottom
 ///       many/                 5,000 small files (forces several getattrlistbulk batches)
 ///       nested/a/…, b/…       a few mid-sized files for sort-order checks
+///       clones/orig.bin       800 KB
+///       clones/copy.bin       clone of orig.bin (same family)
+///       clones/edited.bin     clone of orig.bin, then 8 KB overwritten (own clone ID, mostly shared)
+///       split/left/x.bin      400 KB
+///       split/right/x-clone   clone of x.bin in a sibling folder
 final class Fixture {
     let root: URL
     static let datedTimestamp: Int64 = 1_000_000_000 // 2001-09-09 01:46:40 UTC
@@ -74,6 +79,27 @@ final class Fixture {
         try write("nested/a/small.dat", bytes: 30_000, seed: 7)
         try write("nested/b/medium.dat", bytes: 300_000, seed: 8)
         try write("nested/b/large.dat", bytes: 600_000, seed: 9)
+
+        try fm.createDirectory(at: root.appending(path: "clones"), withIntermediateDirectories: false)
+        try write("clones/orig.bin", bytes: 800_000, seed: 10)
+        try clone("clones/orig.bin", to: "clones/copy.bin")
+        try clone("clones/orig.bin", to: "clones/edited.bin")
+        let handle = try FileHandle(forWritingTo: root.appending(path: "clones/edited.bin"))
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: Data(repeating: 0xAB, count: 8_192))
+        try handle.close()
+
+        try fm.createDirectory(at: root.appending(path: "split/left"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appending(path: "split/right"), withIntermediateDirectories: true)
+        try write("split/left/x.bin", bytes: 400_000, seed: 11)
+        try clone("split/left/x.bin", to: "split/right/x-clone")
+        sync()
+    }
+
+    private func clone(_ source: String, to destination: String) throws {
+        guard copyfile(path(source), path(destination), nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     func path(_ relative: String) -> String { root.appending(path: relative).path(percentEncoded: false) }
@@ -101,13 +127,14 @@ final class Fixture {
 struct NodeFacts: Equatable, CustomStringConvertible {
     let kind: FileNode.Kind
     let allocated: Int64
+    let reclaimable: Int64
     let logical: Int64
     let modified: Int64
     let fileCount: Int
     let unreadable: Bool
 
     var description: String {
-        "\(kind) alloc=\(allocated) logical=\(logical) mtime=\(modified) files=\(fileCount)\(unreadable ? " UNREADABLE" : "")"
+        "\(kind) alloc=\(allocated) reclaim=\(reclaimable) logical=\(logical) mtime=\(modified) files=\(fileCount)\(unreadable ? " UNREADABLE" : "")"
     }
 }
 
@@ -115,7 +142,7 @@ func flatten(_ root: FileNode) -> [String: NodeFacts] {
     var result: [String: NodeFacts] = [:]
     var stack = [root]
     while let node = stack.popLast() {
-        result[node.path] = NodeFacts(kind: node.kind, allocated: node.allocatedSize, logical: node.logicalSize,
+        result[node.path] = NodeFacts(kind: node.kind, allocated: node.allocatedSize, reclaimable: node.reclaimableSize, logical: node.logicalSize,
                                       modified: node.modified, fileCount: node.fileCount, unreadable: node.unreadable)
         stack.append(contentsOf: node.children)
     }
