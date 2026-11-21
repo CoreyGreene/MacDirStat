@@ -22,6 +22,14 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     /// Last modified / last accessed, in seconds since 1970 (this item only, not aggregated).
     var modified: Int64 = 0
     var accessed: Int64 = 0
+    /// Newest modified time at or below this node (files: their own).
+    var newestModified: Int64 = 0
+    /// Newest "last used" (read or written) of any *file* at or below this node. A folder's own
+    /// access time is ignored: listing a folder, which every scan does, updates it.
+    var newestUsed: Int64 = 0
+
+    /// When this was last read or written by anything (files), or the newest such time inside (folders).
+    var lastUsed: Int64 { isDirectory ? max(newestUsed, modified) : max(accessed, modified) }
 
     var unreadable = false
     var isCloudPlaceholder = false
@@ -92,6 +100,35 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
             current = node.parent
         }
         return false
+    }
+}
+
+/// How treemap blocks are colored.
+enum ColorMode: String, CaseIterable, Identifiable {
+    case type, growth, age, lastUsed
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .type: "Type"
+        case .growth: "Growth"
+        case .age: "Age"
+        case .lastUsed: "Last Used"
+        }
+    }
+    var explanation: String {
+        switch self {
+        case .type: "Colored by kind of file."
+        case .growth: "How much each block grew or shrank since the compared scan."
+        case .age: "When each file was last modified (for folders: the newest change inside)."
+        case .lastUsed: "When each file was last read or written by anything: apps, but also backups and build tools."
+        }
+    }
+}
+
+extension SnapshotEntry {
+    init(_ node: FileNode) {
+        self.init(isDirectory: node.isDirectory, onDisk: node.allocatedSize, reclaimable: node.reclaimableSize,
+                  logical: node.logicalSize, files: node.fileCount, modified: node.modified)
     }
 }
 

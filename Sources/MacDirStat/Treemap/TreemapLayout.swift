@@ -1,4 +1,5 @@
 import CoreGraphics
+import SwiftUI
 
 struct TreemapTile {
     enum Kind: Equatable {
@@ -142,14 +143,30 @@ final class TileSet {
     let tiles: [TreemapTile]
     let size: CGSize
     let measure: SizeMeasure
+    let style: TileStyle
+    /// Per-tile colors for the Growth, Age and Last Used lenses (nil for Type colors).
+    let customColors: [Color]?
+    /// Per-tile: dimmed because it's outside the highlighted items (nil when nothing is highlighted).
+    let dimmed: [Bool]?
+    var comparison: Comparison? { style.comparison }
     private let indexByNode: [ObjectIdentifier: Int]
 
     static let empty = TileSet(tiles: [], size: .zero, measure: .onDisk)
 
-    init(tiles: [TreemapTile], size: CGSize, measure: SizeMeasure) {
+    init(tiles: [TreemapTile], size: CGSize, measure: SizeMeasure, style: TileStyle = TileStyle()) {
         self.tiles = tiles
         self.size = size
         self.measure = measure
+        self.style = style
+        let usesCustomColors = style.mode != .type && (style.mode != .growth || style.comparison != nil)
+        customColors = usesCustomColors ? tiles.map { tile in
+            if case .folder = tile.kind { return .clear }
+            return style.color(for: tile) ?? .clear
+        } : nil
+        dimmed = style.highlight == nil ? nil : tiles.map { tile in
+            if case .folder = tile.kind { return false }
+            return style.isDimmed(tile)
+        }
         var index: [ObjectIdentifier: Int] = [:]
         index.reserveCapacity(tiles.count)
         for (i, tile) in tiles.enumerated() {
@@ -159,10 +176,16 @@ final class TileSet {
         indexByNode = index
     }
 
-    convenience init(root: FileNode, size: CGSize, measure: SizeMeasure = .onDisk) {
+    convenience init(root: FileNode, size: CGSize, measure: SizeMeasure = .onDisk, style: TileStyle = TileStyle()) {
         guard size.width >= 2, size.height >= 2 else { self.init(tiles: [], size: size, measure: measure); return }
         self.init(tiles: TreemapLayout.tiles(for: root, in: CGRect(origin: .zero, size: size), measure: measure),
-                  size: size, measure: measure)
+                  size: size, measure: measure, style: style)
+    }
+
+    /// Growth colors for `comparison` (or Type colors when nil).
+    convenience init(root: FileNode, size: CGSize, measure: SizeMeasure = .onDisk, comparison: Comparison?) {
+        self.init(root: root, size: size, measure: measure,
+                  style: TileStyle(mode: comparison == nil ? .type : .growth, comparison: comparison))
     }
 
     /// The deepest tile under `point`.

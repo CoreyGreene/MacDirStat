@@ -22,7 +22,22 @@ struct SidebarView: View {
             }
         )
 
+        @Bindable var bindable = model
         VStack(spacing: 0) {
+            Picker("Sidebar", selection: $bindable.sidebarTab) {
+                Text("Files").tag(AppModel.SidebarTab.files)
+                if model.comparison != nil { Text("Changes").tag(AppModel.SidebarTab.changes) }
+                Text("Big & Untouched").tag(AppModel.SidebarTab.untouched)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(8)
+            Divider()
+            if model.sidebarTab == .changes, let comparison = model.comparison {
+                ChangesView(comparison: comparison)
+            } else if model.sidebarTab == .untouched {
+                UntouchedView()
+            } else {
             SidebarHeader()
             Divider()
             if let zoomRoot = model.zoomRoot, zoomRoot.unreadable, zoomRoot.children.isEmpty {
@@ -34,6 +49,7 @@ struct SidebarView: View {
                     Button("Open Full Disk Access Settings") { model.openFullDiskAccessSettings() }
                 }
             } else {
+                VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     List(selection: selectionBinding) {
                         ForEach(rows) { row in
@@ -58,6 +74,10 @@ struct SidebarView: View {
                         }
                     }
                 }
+                Divider()
+                HistoryPanel()
+                }
+            }
             }
         }
     }

@@ -19,6 +19,10 @@ build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents          # tot
 build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents --engine posix   # same, using the simple reference scanner
 build/MacDirStat.app/Contents/MacOS/MacDirStat --bench ~/Documents         # time both scanners, check they agree
 build/MacDirStat.app/Contents/MacOS/MacDirStat --disk ~/Documents --png bar.png   # disk bar numbers (+ image)
+build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents --save     # scan and save a snapshot
+build/MacDirStat.app/Contents/MacOS/MacDirStat --history ~/Documents        # list saved snapshots
+build/MacDirStat.app/Contents/MacOS/MacDirStat --compare ~/Documents --png growth.png   # what changed since the last snapshot
+build/MacDirStat.app/Contents/MacOS/MacDirStat --untouched ~ --months 6     # big items unused for 6+ months
 build/MacDirStat.app/Contents/MacOS/MacDirStat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
 ```
 
@@ -43,6 +47,10 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 
 - **Move to Trash…** (right-click, or ⌘⌫ on the selection): a confirmation sheet lists what goes, warns about risky spots (`~/Library`, iCloud Drive, git repos, apps, recent changes), refuses system and standard folders, and shows how much emptying the Trash would actually free. Nothing is ever deleted permanently; MacDirStat only moves things to the Trash.
 - **⌘Z** puts trashed items back (⇧⌘Z moves them again). **Spacebar** opens Quick Look; **⌘↓** opens the file.
+- **History:** every scan is saved (folders ≥ 1 MB, files ≥ 50 MB) to `~/Library/Application Support/MacDirStat/history.sqlite`. The History panel under the list shows past scans of the folder and how much it changed. Turn saving off with the switch there.
+- **What changed?** In the History panel, click "What changed since the last scan?" (or ⇄ on any snapshot). The **Changes** tab lists where things grew or shrank, and the treemap switches to **Growth** colors (red grew, blue shrank, orange new).
+- **Color** (toolbar): Type, **Age** (last modified) or **Last Used** (last read or written). Old items are the lightest blue.
+- **Big & Untouched** tab: large items nothing has used in months, as one row per stale folder or app. Apps count from when you last *opened* them. Select and Move to Trash from there.
 - **Multi-select:** ⇧/⌘-click in the list, ⌘-click in the treemap. The status bar totals the selection.
 
 ## Code map
@@ -60,6 +68,13 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 | `Cleanup/CleanupPlan.swift` | Turns a selection into a plan for the confirmation sheet; `TreeEditor` updates the tree's totals after a move. |
 | `Cleanup/Trasher.swift` | Moves items to the real Trash (or a fake one in tests) and reports results. |
 | `Views/CleanupSheet.swift` | The Move to Trash confirmation sheet. |
+| `History/Database.swift` | Minimal SQLite wrapper. |
+| `History/HistoryStore.swift` | Saves and loads scan snapshots (which items are kept, shared path table). |
+| `History/SnapshotDiff.swift` | Compares two snapshots: changes, the top-most places they happened, and matching to the tree for Growth colors. |
+| `Views/ChangesView.swift` | The Changes tab and Growth colors. |
+| `Treemap/Lenses.swift` | Age / Last Used color scale, the Big & Untouched finder (apps by Spotlight's last-opened date), and how tiles are colored and dimmed. |
+| `Views/UntouchedView.swift` | The Big & Untouched tab. |
+| `Views/HistoryPanel.swift` | The History panel under the list. |
 | `Tests/MacDirStatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
 | `Model/FileCategory.swift` | Extension → category → color. |

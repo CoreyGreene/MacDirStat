@@ -72,6 +72,8 @@ final class DirectoryScanner {
             root.logicalSize = Int64(info.st_size)
             root.modified = Int64(info.st_mtimespec.tv_sec)
             root.accessed = Int64(info.st_atimespec.tv_sec)
+            root.newestModified = root.modified
+            root.newestUsed = max(root.accessed, root.modified)
             root.fileCount = 1
             stats.files = 1
         }
@@ -116,13 +118,23 @@ final class DirectoryScanner {
         var reclaimable = node.reclaimableSize
         var logical: Int64 = 0
         var files = 0
+        var newestModified = node.modified
+        var newestUsed: Int64 = 0
         for child in node.children {
+            if !child.isDirectory {
+                child.newestModified = child.modified
+                child.newestUsed = max(child.accessed, child.modified)
+            }
             finalize(child)
             allocated += child.allocatedSize
             reclaimable += child.reclaimableSize
             logical += child.logicalSize
             files += child.fileCount
+            newestModified = max(newestModified, child.newestModified)
+            newestUsed = max(newestUsed, child.newestUsed)
         }
+        node.newestModified = newestModified
+        node.newestUsed = newestUsed
         node.children.sort { $0.allocatedSize > $1.allocatedSize }
         node.allocatedSize = allocated
         node.reclaimableSize = min(reclaimable, allocated)

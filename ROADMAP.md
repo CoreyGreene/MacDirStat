@@ -127,20 +127,55 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 **Goal:** answer "where did my space go since last week?", the thing no existing tool does well.
 
-### Session 4.1: Save scans
-- [ ] Save each scan to **SQLite** in `~/Library/Application Support/MacDirStat/`: folder sizes to a configurable depth, plus individual files over 50 MB, to keep it small.
-- [ ] **History** sidebar section: past scans of the current folder with date and total.
-- **Done when:** a whole-disk snapshot is under ~20 MB and loads in under a second.
+### Session 4.1: Save scans ✅ (2026-11-21)
+- [x] Every finished scan is saved to **SQLite** at `~/Library/Application Support/MacDirStat/history.sqlite`.
+  - Kept: folders ≥ 1 MB, every folder in the top 2 levels, and files ≥ 50 MB.
+  - Paths are stored once and shared by all snapshots, in their familiar form (`/Users/…`).
+  - The tree is copied on the main thread and written in the background, so a Move to Trash mid-save can't corrupt it.
+- [x] **History panel** under the list: past scans of the current folder, newest first, with the change between each (red = grew, green = shrank). Right-click to delete a snapshot. A **Save each scan** switch turns saving off.
+- [x] CLI: `--scan <folder> --save [--db file]` and `--history [folder] [--db file]`.
+- **Result** (whole disk, 1.2M items):
+  - Each snapshot keeps **29k items**. The first takes **10.2 MB**, each repeat **+0.9 MB** (target: under 20 MB).
+  - Saving takes 0.17 s; loading takes **0.014 s** (target: under 1 s).
+  - 58 tests: what's kept, shared paths, per-folder history, delete (incl. orphaned paths), reopening, and model save/list with saving on and off.
 
-### Session 4.2: Diff view
-- [ ] **Compare** any two scans: a list of what grew or shrank, sorted by change, with +/− bars.
-- [ ] **Treemap growth mode:** color blocks by change (red = grew, blue = shrank, gray = same) instead of by type.
-- [ ] **New / deleted** badges.
+### Session 4.2: Diff view ✅ (2026-11-21)
+- [x] **Compare** the current scan with any saved snapshot (⇄ button or right-click in History, or "What changed since the last scan?"), or two snapshots with each other.
+- [x] **Changes tab** in the sidebar.
+  - Lists only the **top-most place each change happened**: a chain of folders that grew because of one subfolder collapses to that subfolder, and a new folder is listed once, not with everything inside it.
+  - Rows expand to their breakdown and show before → after with **NEW / GONE** badges. Click to find the item in the tree.
+  - Follows the On Disk / Reclaimable / File Size switch.
+- [x] **Growth** color mode for the treemap (toolbar switch, on automatically when comparing): red grew, blue shrank, orange new, gray unchanged.
+  - Blocks without data borrow their color from the nearest changed folder, scaled to that folder's size, so a small change in a huge folder stays gray.
+- [x] Live comparisons read items that dropped under the 1 MB snapshot threshold from the tree, so they count as "shrank", not "gone".
+- [x] CLI: `--compare <folder> [--png out.png] [--save]` compares a fresh scan with the folder's newest snapshot.
+- **Found along the way:**
+  - The first list was a wall of rows (476 for one benchmark run), so I redesigned it as top-most places with expandable breakdowns: **20 rows**.
+  - Whole-disk scans mix `/System/Volumes/Data` with `/Users/…` paths. That broke nested-row hiding and would have left the whole-disk Growth treemap gray. Fixed, and covered by a test.
+  - The first Growth render tinted everything red, because it borrowed the root's change. Fixed.
+- **Real result** (whole disk, about an hour apart): **+4.89 GB** is one row, `model-bench/results/MiniMax-M2.7…/20261121-101927`. It expands to two new benchmark tests, each a 2.44 GB clone of the game.
+- 67 tests: diff rules, top-most and chain collapsing, whole-disk paths, measure choice, real before/after files (new / gone / shrank), snapshot-to-snapshot.
 
-### Session 4.3: Lenses
-- [ ] Color-mode switcher: **Type · Growth · Age** (last modified) **· Last opened**.
-- [ ] "Big and untouched" filter: over N MB and not opened in N months.
-- 🧭 **You decide:** auto-scan on a schedule (needs Phase 7's background agent), or only when you open the app?
+### Session 4.3: Lenses ✅ (2026-11-21)
+- [x] **Color** switch in the toolbar: **Type · Age · Last Used** (plus **Growth** while comparing).
+  - Age = last modified. Last Used = last read or written by anything.
+  - Folders take the newest time inside them, ignoring their own access time: listing a folder, as every scan does, updates it.
+  - One-hue blue ramp (steps 600 → 100): old items are the lightest and stand out.
+  - Checked against the data-viz rules: 2.15:1 to 13.15:1 contrast against the background, ΔE ≈ 10 between steps. Legend and hover text name every bucket.
+- [x] **Big & Untouched** tab: items over a size (100 MB to 5 GB) unused for a period (3 to 24 months).
+  - Lists the *top-most* stale items (an old project is one row) and dims everything else in the treemap. Multi-select and Move to Trash work from the list.
+  - Never suggests what the Trash rules would refuse, but still looks inside protected folders like `~/Library`.
+- [x] **Apps and packages are judged whole.**
+  - For apps, "used" means **opened** (from Spotlight): macOS reads files inside apps all the time.
+  - A never-opened app counts from its newest real file. Bundle-folder and symlink dates change when an app is copied into place, not when it's updated.
+- [x] CLI: `--untouched <folder> [--min bytes] [--months n]`, `--render … --color age|lastUsed`.
+- **Found along the way:**
+  - Scans must not change access times. Verified (and tested) for both scanners.
+  - A folder's own access time is useless, because listing it updates it.
+  - The first version listed *pieces* of iMovie, then suggested macOS system assets, then missed iMovie because of its symlinks' dates. All fixed and tested.
+  - The data-viz guidance caught my first, rainbow color scale.
+- **Real result** (whole disk): the only things 500 MB+ and unused for 6+ months are **iMovie (3.91 GB)** and **GarageBand (1.09 GB)**, both never opened. Your home folder is only a month old, so nothing in it qualifies yet.
+- 76 tests.
 
 ---
 
@@ -215,6 +250,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**You:** try it in the app: Move to Trash → ⌘Z → ⇧⌘Z, spacebar Quick Look, ⇧/⌘-click multi-select. When Phase 3 feels right, merge `phase-3-cleanup` into `main`.
+**Phase 4 is complete.** **You:** try the Color switch (Age / Last Used) and the **Big & Untouched** tab. When it looks right, merge `phase-4-history` into `main`.
 
-**Then Phase 4, Session 4.1: save scans to SQLite** (the groundwork for "what grew since last week?"). Start a `phase-4-history` branch.
+**Then Phase 5, Session 5.1: the known-paths knowledge base** ("What is this? Is it safe to delete?"). Start a `phase-5-knowledge` branch.

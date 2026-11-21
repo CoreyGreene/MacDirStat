@@ -7,10 +7,16 @@ enum CLI {
         engine == "posix" ? try POSIXScanner().scan(path: path) : try DirectoryScanner().scan(path: path)
     }
 
-    static func scan(_ rawPath: String, engine: String = "fast") {
+    static func scan(_ rawPath: String, engine: String = "fast", saveTo database: URL? = nil) {
         let path = (rawPath as NSString).expandingTildeInPath
         do {
             let (root, stats) = try runScan(path, engine: engine)
+            if let database {
+                let start = Date()
+                let snapshot = try HistoryStore(url: database).save(root: root, stats: stats)
+                print("Saved snapshot #\(snapshot.id): \(snapshot.entryCount.formatted()) items in "
+                      + "\(String(format: "%.2f", Date().timeIntervalSince(start)))s → \(database.path)")
+            }
             print("Engine:   \(engine == "posix" ? "posix (reference)" : "fast (getattrlistbulk, parallel)")")
             print("Scanned:  \(root.friendlyPath == root.path ? root.path : "\(root.displayName) (\(root.path))")")
             print("On disk:  \(root.allocatedSize / 1024) KiB (\(formatBytes(root.allocatedSize)))   ← compare with `du -sk`")
@@ -81,6 +87,94 @@ enum CLI {
         }
     }
 
+    /// Scans `folder`, compares it with its newest saved snapshot, prints what changed, and optionally
+    /// renders the Growth treemap.
+    @MainActor
+    static func compare(_ rawPath: String, database: URL, png: String?, save: Bool) {
+        let path = (rawPath as NSString).expandingTildeInPath
+        do {
+            let store = try HistoryStore(url: database)
+            let (root, stats) = try DirectoryScanner().scan(path: path)
+            guard let baseline = try store.snapshots(of: root.friendlyPath).first else {
+                print("No saved snapshot of \(root.friendlyPath) yet. Run --scan \(rawPath) --save first.")
+                exit(1)
+            }
+            let comparison = Comparison.make(baseline: baseline, newer: nil, before: try store.entries(of: baseline.id),
+                                             after: HistoryStore.entries(from: store.capture(root: root, stats: stats)),
+                                             root: root, measure: .onDisk)
+            let diff = comparison.diff
+            print("\(root.friendlyPath) since \(baseline.date.formatted(date: .abbreviated, time: .standard)): "
+                  + "\(formatBytes(diff.total?.before ?? 0)) → \(formatBytes(diff.total?.after ?? 0))")
+            for change in diff.highlights.prefix(15) {
+                let delta = (change.delta >= 0 ? "+" : "−") + formatBytes(abs(change.delta))
+                let badge = change.kind == .new ? " [new]" : change.kind == .gone ? " [gone]" : ""
+                print("  " + delta.padding(toLength: 12, withPad: " ", startingAt: 0) + diff.relativePath(change.path) + badge)
+            }
+            if diff.highlights.count > 15 { print("  … \(diff.highlights.count - 15) more") }
+            if let png {
+                let size = CGSize(width: 1400, height: 900)
+                let view = TreemapBaseLayer(tileSet: TileSet(root: root, size: size, comparison: comparison), asynchronous: false)
+                    .frame(width: size.width, height: size.height)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.cgImage,
+                   let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                    try data.write(to: URL(fileURLWithPath: (png as NSString).expandingTildeInPath))
+                    print("Rendered Growth treemap → \(png)")
+                }
+            }
+            if save { try store.save(root: root, stats: stats) }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    /// Lists big items nothing has used in a while.
+    static func untouched(_ rawPath: String, minimumBytes: Int64, months: Int) {
+        let path = (rawPath as NSString).expandingTildeInPath
+        do {
+            let (root, _) = try DirectoryScanner().scan(path: path)
+            let filter = UntouchedFilter(minimumBytes: minimumBytes, months: months)
+            let matches = filter.matches(in: root, measure: .onDisk)
+            let total = matches.reduce(Int64(0)) { $0 + $1.allocatedSize }
+            print("\(root.friendlyPath): \(matches.count) items ≥ \(formatBytes(minimumBytes)) unused for \(months)+ months · "
+                  + "\(formatBytes(total)) on disk · frees ~\(formatBytes(matches.reduce(0) { $0 + $1.reclaimableSize }))")
+            for node in matches.prefix(20) {
+                print("  " + formatBytes(node.allocatedSize).padding(toLength: 10, withPad: " ", startingAt: 0)
+                      + filter.describeUse(node).padding(toLength: 50, withPad: " ", startingAt: 0)
+                      + node.friendlyPath + (node.isDirectory ? "/" : ""))
+            }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    /// Lists saved snapshots (optionally of one folder) and times loading the newest.
+    static func history(_ rawPath: String?, database: URL) {
+        do {
+            let store = try HistoryStore(url: database)
+            let root = rawPath.map { Firmlinks.shared.displayPath(($0 as NSString).expandingTildeInPath) }
+            let snapshots = try store.snapshots(of: root)
+            let size = (try? FileManager.default.attributesOfItem(atPath: database.path)[.size] as? Int64) ?? 0
+            let wal = (try? FileManager.default.attributesOfItem(atPath: database.path + "-wal")[.size] as? Int64) ?? 0
+            print("\(database.path): \(formatBytes(size + wal)) · \(try store.pathCount().formatted()) paths · \(snapshots.count) snapshots")
+            for snapshot in snapshots.prefix(20) {
+                print("  #\(snapshot.id)  \(snapshot.date.formatted(date: .abbreviated, time: .shortened))  "
+                      + "\(snapshot.rootPath)  \(formatBytes(snapshot.onDisk))  \(snapshot.entryCount.formatted()) items")
+            }
+            if let newest = snapshots.first {
+                let start = Date()
+                let entries = try store.entries(of: newest.id)
+                print(String(format: "Loaded #%lld (%d entries) in %.3f s", newest.id, entries.count, Date().timeIntervalSince(start)))
+            }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
     /// Times both engines on the same folder, alternating to keep the file cache equally warm.
     static func bench(_ rawPath: String, runs: Int = 5) {
         let path = (rawPath as NSString).expandingTildeInPath
@@ -108,13 +202,13 @@ enum CLI {
     }
 
     @MainActor
-    static func render(_ rawPath: String, to output: String, measure: SizeMeasure = .onDisk,
+    static func render(_ rawPath: String, to output: String, measure: SizeMeasure = .onDisk, color: ColorMode = .type,
                        size: CGSize = CGSize(width: 1400, height: 900)) {
         let path = (rawPath as NSString).expandingTildeInPath
         do {
             let (root, _) = try DirectoryScanner().scan(path: path)
             let start = Date()
-            let tileSet = TileSet(root: root, size: size, measure: measure)
+            let tileSet = TileSet(root: root, size: size, measure: measure, style: TileStyle(mode: color))
             let layoutTime = Date().timeIntervalSince(start)
 
             let view = TreemapBaseLayer(tileSet: tileSet, asynchronous: false)
