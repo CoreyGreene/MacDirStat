@@ -29,7 +29,14 @@ final class AppModel {
 
     // Navigation state
     private(set) var zoomRoot: FileNode?
-    var selection: FileNode?
+    /// Selected items, in the order they were picked. The last one is the "primary" selection.
+    var selectedNodes: [FileNode] = []
+    var selection: FileNode? {
+        get { selectedNodes.last }
+        set { selectedNodes = newValue.map { [$0] } ?? [] }
+    }
+    /// Set to preview a file with Quick Look.
+    var quickLookURL: URL?
     private(set) var expanded: Set<ObjectIdentifier> = []
     /// Which size the list and treemap show.
     var measure: SizeMeasure = .onDisk {
@@ -49,6 +56,21 @@ final class AppModel {
     var isWholeDiskScan: Bool { scannedURL.map { Firmlinks.isDataVolumeRoot($0.path) } ?? false }
     /// True when the current scan is on the startup disk's Data volume (so it fits in the disk bar).
     private(set) var scanIsOnDataVolume = false
+
+    // Cleanup
+    /// Set to show the Move to Trash confirmation sheet.
+    var pendingCleanup: CleanupPlan?
+    /// Bumped whenever the tree changes without a rescan, so views redraw.
+    private(set) var treeVersion = 0
+    private(set) var isCleaning = false
+    private(set) var cleanupMessage: String?
+    /// A cleanup removed files that shared blocks with others; reclaimable sizes need a rescan to be exact.
+    private(set) var sizesMayBeStale = false
+    @ObservationIgnored var trasher: Trasher = SystemTrash()
+    /// The window's undo manager, so Edit › Undo (⌘Z) can put trashed items back.
+    @ObservationIgnored weak var undoManager: UndoManager?
+    /// The latest cleanup or undo task (tests await it).
+    @ObservationIgnored private(set) var pendingWork: Task<Void, Never>?
     @ObservationIgnored private var activeProgress: ScanProgress?
     @ObservationIgnored private let recentsKey = "recentFolders"
 
@@ -94,6 +116,8 @@ final class AppModel {
         expanded = []
         stats = nil
         errorMessage = nil
+        cleanupMessage = nil
+        sizesMayBeStale = false
         isScanning = true
         progressFiles = 0
         progressBytes = 0
@@ -115,9 +139,7 @@ final class AppModel {
             do {
                 let (root, stats) = try await DirectoryScanner.scanInBackground(path: path, progress: progress)
                 guard progress === activeProgress else { return }
-                self.scanRoot = root
-                self.zoomRoot = root
-                self.stats = stats
+                self.adopt(root: root, stats: stats)
                 self.scanIsOnDataVolume = DiskLayout.device(for: path) == DiskLayout.device(for: DiskLayout.dataVolumePath)
                 self.refreshDisk()
                 self.hasFullDiskAccess = FullDiskAccess.isGranted()
@@ -128,6 +150,14 @@ final class AppModel {
             }
             if progress === activeProgress { isScanning = false }
         }
+    }
+
+    /// Shows a finished scan. Old undo steps refer to the previous tree, so they're cleared.
+    func adopt(root: FileNode, stats: ScanStats) {
+        scanRoot = root
+        zoomRoot = root
+        self.stats = stats
+        undoManager?.removeAllActions(withTarget: self)
     }
 
     func cancelScan() {
@@ -163,7 +193,7 @@ final class AppModel {
     func zoom(to node: FileNode) {
         guard node.isDirectory else { return }
         zoomRoot = node
-        if let selection, !selection.isDescendant(of: node) { self.selection = nil }
+        selectedNodes.removeAll { !$0.isDescendant(of: node) }
     }
 
     func zoomOut() {
@@ -179,8 +209,17 @@ final class AppModel {
         zoom(to: step)
     }
 
-    func selectFromTreemap(_ node: FileNode) {
-        selection = node
+    /// Treemap click. With `extending` (⌘-click), adds or removes the item instead of replacing the selection.
+    func selectFromTreemap(_ node: FileNode, extending: Bool = false) {
+        if extending {
+            if let index = selectedNodes.firstIndex(where: { $0 === node }) {
+                selectedNodes.remove(at: index)
+                return
+            }
+            selectedNodes.append(node)
+        } else {
+            selection = node
+        }
         var ancestor = node.parent
         while let current = ancestor, current !== zoomRoot {
             expanded.insert(current.id)
@@ -232,6 +271,123 @@ final class AppModel {
         NSPasteboard.general.setString(node.friendlyPath, forType: .string)
     }
 
+    // MARK: Cleanup
+
+    /// Opens the confirmation sheet for moving `nodes` to the Trash.
+    func requestTrash(_ nodes: [FileNode]) {
+        guard !nodes.isEmpty, !isCleaning else { return }
+        pendingCleanup = CleanupPlan.make(for: nodes, scanRoot: scanRoot)
+    }
+
+    /// Totals for the current selection (items inside other selected folders counted once).
+    var selectionSummary: (count: Int, onDisk: Int64, reclaimable: Int64)? {
+        _ = treeVersion
+        guard selectedNodes.count > 1 else { return nil }
+        let top = CleanupPlan.topLevel(selectedNodes)
+        return (top.count, top.reduce(0) { $0 + $1.allocatedSize }, top.reduce(0) { $0 + $1.reclaimableSize })
+    }
+
+    @discardableResult
+    func performCleanup(_ plan: CleanupPlan) -> Task<Void, Never>? {
+        guard let scanRoot, !plan.items.isEmpty else { return nil }
+        isCleaning = true
+        // Remember where to zoom back to if the zoomed folder is being removed.
+        let fallbackZoom: FileNode? = zoomRoot.flatMap { zoom in
+            plan.items.first { zoom === $0.node || zoom.isDescendant(of: $0.node) }?.node.parent
+        }
+        // Register Undo now (UndoManager needs it during the current event, or during a redo); the
+        // records are filled in when the move finishes.
+        let records = RecordBox()
+        registerUndo(of: records, count: plan.items.count)
+        let task = Task {
+            let result = await Cleanup.perform(plan, scanRoot: scanRoot, trasher: trasher)
+            records.records = result.moved
+            if let fallbackZoom { zoomRoot = fallbackZoom }
+            selectedNodes.removeAll { selected in
+                plan.items.contains { selected === $0.node || selected.isDescendant(of: $0.node) }
+            }
+            sizesMayBeStale = sizesMayBeStale || result.sizesMayBeStale
+            if !result.moved.isEmpty {
+                let count = result.moved.count
+                cleanupMessage = "Moved \(count == 1 ? "1 item" : "\(count) items") (\(formatBytes(result.bytesMoved))) to the Trash. "
+                    + "Empty the Trash to free about \(formatBytes(result.reclaimableMoved)). ⌘Z puts it back."
+            }
+            if !result.failures.isEmpty {
+                errorMessage = "Couldn't move \(result.failures.count == 1 ? "1 item" : "\(result.failures.count) items") to the Trash:\n\n"
+                    + result.failures.map { "\($0.path): \($0.message)" }.joined(separator: "\n")
+            }
+            treeVersion += 1
+            isCleaning = false
+            refreshDisk()
+        }
+        pendingWork = task
+        return task
+    }
+
+    /// Edit › Undo puts the items back; Redo moves them to the Trash again (they were already confirmed).
+    private func registerUndo(of box: RecordBox, count: Int) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated { _ = model.undoTrash(box.records) }
+        }
+        undoManager.setActionName(count == 1 ? "Move to Trash" : "Move \(count) Items to Trash")
+    }
+
+    /// Holds a cleanup's records once they exist, for an undo step registered before they did.
+    private final class RecordBox { var records: [TrashRecord] = [] }
+
+    @discardableResult
+    func undoTrash(_ records: [TrashRecord]) -> Task<Void, Never>? {
+        guard let scanRoot else { return nil }
+        isCleaning = true
+        // Register Redo right away: UndoManager only counts registrations made *during* an undo as redo,
+        // and the restore below finishes later.
+        undoManager?.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated { _ = model.redoTrash(records) }
+        }
+        undoManager?.setActionName(records.count == 1 ? "Move to Trash" : "Move \(records.count) Items to Trash")
+        let task = Task {
+            let result = await Cleanup.restore(records, scanRoot: scanRoot)
+            if !result.restored.isEmpty {
+                let count = result.restored.count
+                cleanupMessage = "Put back \(count == 1 ? "1 item" : "\(count) items") from the Trash."
+                selectedNodes = result.restored.map(\.node)
+                revealToken += 1
+            }
+            if !result.failures.isEmpty {
+                errorMessage = "Couldn't put \(result.failures.count == 1 ? "1 item" : "\(result.failures.count) items") back:\n\n"
+                    + result.failures.map { "\($0.path): \($0.message)" }.joined(separator: "\n")
+            }
+            treeVersion += 1
+            isCleaning = false
+            refreshDisk()
+        }
+        pendingWork = task
+        return task
+    }
+
+    /// Redo: move the items that were put back to the Trash again (already confirmed once).
+    @discardableResult
+    func redoTrash(_ records: [TrashRecord]) -> Task<Void, Never>? {
+        let backInPlace = records.filter { $0.node.path == $0.originalPath && FileManager.default.fileExists(atPath: $0.originalPath) }
+        let plan = CleanupPlan(items: backInPlace.map { .init(node: $0.node, warnings: []) }, blocked: [])
+        return performCleanup(plan)
+    }
+
+    // MARK: Inspect
+
+    func toggleQuickLook() {
+        if quickLookURL != nil {
+            quickLookURL = nil
+        } else if let selection {
+            quickLookURL = URL(fileURLWithPath: selection.path)
+        }
+    }
+
+    func open(file node: FileNode) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: node.path))
+    }
+
     // MARK: Disk & permissions
 
     func refreshDisk() {
@@ -242,6 +398,7 @@ final class AppModel {
     }
 
     func diskSegments() -> [DiskSegment] {
+        _ = treeVersion // recompute after cleanups
         guard let diskSummary else { return [] }
         let scanned = scanIsOnDataVolume ? scanRoot?.reclaimableSize : nil
         return DiskBarModel.segments(for: diskSummary, scannedBytes: scanned,

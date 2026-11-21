@@ -4,7 +4,7 @@ import Foundation
 final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     enum Kind { case file, directory, symlink }
 
-    let name: String
+    var name: String
     let kind: Kind
     weak var parent: FileNode?
 

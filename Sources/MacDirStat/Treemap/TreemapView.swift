@@ -69,15 +69,15 @@ struct TreemapBaseLayer: View, Equatable {
 /// Hover and selection outlines, drawn on top of the tiles.
 struct TreemapOverlay: View {
     let hover: CGRect?
-    let selection: CGRect?
+    let selection: [CGRect]
 
     var body: some View {
         Canvas { context, _ in
             if let hover {
                 context.stroke(Path(hover.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white.opacity(0.9)), lineWidth: 1)
             }
-            if let selection {
-                let path = Path(selection.insetBy(dx: 1, dy: 1))
+            for rect in selection {
+                let path = Path(rect.insetBy(dx: 1, dy: 1))
                 context.stroke(path, with: .color(.black.opacity(0.7)), lineWidth: 4)
                 context.stroke(path, with: .color(.yellow), lineWidth: 2)
             }
@@ -94,6 +94,7 @@ struct TreemapView: View {
         let size: CGSize
         let root: ObjectIdentifier?
         let measure: SizeMeasure
+        let treeVersion: Int
     }
 
     var body: some View {
@@ -102,7 +103,7 @@ struct TreemapView: View {
                 ZStack {
                     TreemapBaseLayer(tileSet: tileSet).equatable()
                     TreemapOverlay(hover: hoverTile?.rect,
-                                   selection: model.selection.flatMap { tileSet.rect(for: $0) })
+                                   selection: model.selectedNodes.compactMap { tileSet.rect(for: $0) })
                         .allowsHitTesting(false)
                 }
                 .contentShape(Rectangle())
@@ -116,12 +117,22 @@ struct TreemapView: View {
                     if let tile = tileSet.hit(point) { model.drillDown(toward: tile.node) }
                 }
                 .onTapGesture { point in
-                    if let tile = tileSet.hit(point) { model.selectFromTreemap(tile.node) }
+                    if let tile = tileSet.hit(point) {
+                        model.selectFromTreemap(tile.node, extending: NSEvent.modifierFlags.contains(.command))
+                    }
                 }
                 .contextMenu {
-                    if let node = hoverTile?.node { NodeMenu(node: node) }
+                    if let node = hoverTile?.node {
+                        // Right-clicking part of a multi-selection acts on all of it.
+                        if model.selectedNodes.count > 1, model.selectedNodes.contains(where: { $0 === node }) {
+                            NodeMenu(nodes: model.selectedNodes)
+                        } else {
+                            NodeMenu(node: node)
+                        }
+                    }
                 }
-                .task(id: LayoutKey(size: geometry.size, root: model.zoomRoot?.id, measure: model.measure)) {
+                .task(id: LayoutKey(size: geometry.size, root: model.zoomRoot?.id, measure: model.measure,
+                                    treeVersion: model.treeVersion)) {
                     hoverTile = nil
                     if let root = model.zoomRoot {
                         tileSet = TileSet(root: root, size: geometry.size, measure: model.measure)

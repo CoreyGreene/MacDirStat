@@ -105,6 +105,7 @@ See **[ROADMAP.md](ROADMAP.md)** for the phases, the session-by-session checklis
 
 ## Open decisions
 
+- ~~Permanent delete?~~ **Never.** Trash only, no "Delete Immediately" (decided 2026-11-21).
 - ~~Name~~: **MacDirStat** (renamed from the placeholder "Winderstat" on 2026-11-21)
 - ~~Minimum macOS version~~: macOS 15+ (developed on macOS 27)
 - Personal-only (unsigned) or shareable (signed and notarized)? Phase 8.
