@@ -156,10 +156,26 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 - **Real result** (whole disk, about an hour apart): **+4.89 GB** is one row, `model-bench/results/MiniMax-M2.7…/20261121-101927`. It expands to two new benchmark tests, each a 2.44 GB clone of the game.
 - 67 tests: diff rules, top-most and chain collapsing, whole-disk paths, measure choice, real before/after files (new / gone / shrank), snapshot-to-snapshot.
 
-### Session 4.3: Lenses
-- [ ] Color-mode switcher: **Type · Growth · Age** (last modified) **· Last opened**.
-- [ ] "Big and untouched" filter: over N MB and not opened in N months.
-- 🧭 **You decide:** auto-scan on a schedule (needs Phase 7's background agent), or only when you open the app?
+### Session 4.3: Lenses ✅ (2026-11-21)
+- [x] **Color** switch in the toolbar: **Type · Age · Last Used** (plus **Growth** while comparing).
+  - Age = last modified. Last Used = last read or written by anything.
+  - Folders take the newest time inside them, ignoring their own access time: listing a folder, as every scan does, updates it.
+  - One-hue blue ramp (steps 600 → 100): old items are the lightest and stand out.
+  - Checked against the data-viz rules: 2.15:1 to 13.15:1 contrast against the background, ΔE ≈ 10 between steps. Legend and hover text name every bucket.
+- [x] **Big & Untouched** tab: items over a size (100 MB to 5 GB) unused for a period (3 to 24 months).
+  - Lists the *top-most* stale items (an old project is one row) and dims everything else in the treemap. Multi-select and Move to Trash work from the list.
+  - Never suggests what the Trash rules would refuse, but still looks inside protected folders like `~/Library`.
+- [x] **Apps and packages are judged whole.**
+  - For apps, "used" means **opened** (from Spotlight): macOS reads files inside apps all the time.
+  - A never-opened app counts from its newest real file. Bundle-folder and symlink dates change when an app is copied into place, not when it's updated.
+- [x] CLI: `--untouched <folder> [--min bytes] [--months n]`, `--render … --color age|lastUsed`.
+- **Found along the way:**
+  - Scans must not change access times. Verified (and tested) for both scanners.
+  - A folder's own access time is useless, because listing it updates it.
+  - The first version listed *pieces* of iMovie, then suggested macOS system assets, then missed iMovie because of its symlinks' dates. All fixed and tested.
+  - The data-viz guidance caught my first, rainbow color scale.
+- **Real result** (whole disk): the only things 500 MB+ and unused for 6+ months are **iMovie (3.91 GB)** and **GarageBand (1.09 GB)**, both never opened. Your home folder is only a month old, so nothing in it qualifies yet.
+- 76 tests.
 
 ---
 
@@ -234,6 +250,6 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**You:** in the app, rescan a folder you scanned earlier and click **"What changed since the last scan?"** in the History panel.
+**Phase 4 is complete.** **You:** try the Color switch (Age / Last Used) and the **Big & Untouched** tab. When it looks right, merge `phase-4-history` into `main`.
 
-**Then Phase 4, Session 4.3: lenses.** Color by Age (last modified) and Last opened, plus a "big and untouched" filter. Still on branch `phase-4-history`.
+**Then Phase 5, Session 5.1: the known-paths knowledge base** ("What is this? Is it safe to delete?"). Start a `phase-5-knowledge` branch.

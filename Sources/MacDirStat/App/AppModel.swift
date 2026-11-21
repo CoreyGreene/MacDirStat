@@ -76,8 +76,16 @@ final class AppModel {
     private(set) var comparison: Comparison?
     private(set) var isComparing = false
     var colorMode: ColorMode = .type
-    enum SidebarTab: String { case files, changes }
+    enum SidebarTab: String { case files, changes, untouched }
     var sidebarTab: SidebarTab = .files
+    var untouchedFilter = UntouchedFilter()
+
+    /// Big & untouched items in the current scan (see `UntouchedFilter`).
+    func untouchedMatches() -> [FileNode] {
+        _ = treeVersion
+        guard let scanRoot else { return [] }
+        return untouchedFilter.matches(in: scanRoot, measure: measure)
+    }
     var saveScans: Bool = UserDefaults.standard.object(forKey: "saveScans") as? Bool ?? true {
         didSet { UserDefaults.standard.set(saveScans, forKey: "saveScans") }
     }
@@ -139,7 +147,7 @@ final class AppModel {
         stats = nil
         history = []
         comparison = nil
-        colorMode = .type
+        if colorMode == .growth { colorMode = .type }
         sidebarTab = .files
         errorMessage = nil
         cleanupMessage = nil
@@ -471,8 +479,8 @@ final class AppModel {
 
     func endComparison() {
         comparison = nil
-        colorMode = .type
-        sidebarTab = .files
+        if colorMode == .growth { colorMode = .type }
+        if sidebarTab == .changes { sidebarTab = .files }
         treeVersion += 1
     }
 

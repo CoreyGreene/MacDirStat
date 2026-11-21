@@ -130,6 +130,27 @@ enum CLI {
         }
     }
 
+    /// Lists big items nothing has used in a while.
+    static func untouched(_ rawPath: String, minimumBytes: Int64, months: Int) {
+        let path = (rawPath as NSString).expandingTildeInPath
+        do {
+            let (root, _) = try DirectoryScanner().scan(path: path)
+            let filter = UntouchedFilter(minimumBytes: minimumBytes, months: months)
+            let matches = filter.matches(in: root, measure: .onDisk)
+            let total = matches.reduce(Int64(0)) { $0 + $1.allocatedSize }
+            print("\(root.friendlyPath): \(matches.count) items ≥ \(formatBytes(minimumBytes)) unused for \(months)+ months · "
+                  + "\(formatBytes(total)) on disk · frees ~\(formatBytes(matches.reduce(0) { $0 + $1.reclaimableSize }))")
+            for node in matches.prefix(20) {
+                print("  " + formatBytes(node.allocatedSize).padding(toLength: 10, withPad: " ", startingAt: 0)
+                      + filter.describeUse(node).padding(toLength: 50, withPad: " ", startingAt: 0)
+                      + node.friendlyPath + (node.isDirectory ? "/" : ""))
+            }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
     /// Lists saved snapshots (optionally of one folder) and times loading the newest.
     static func history(_ rawPath: String?, database: URL) {
         do {
@@ -181,13 +202,13 @@ enum CLI {
     }
 
     @MainActor
-    static func render(_ rawPath: String, to output: String, measure: SizeMeasure = .onDisk,
+    static func render(_ rawPath: String, to output: String, measure: SizeMeasure = .onDisk, color: ColorMode = .type,
                        size: CGSize = CGSize(width: 1400, height: 900)) {
         let path = (rawPath as NSString).expandingTildeInPath
         do {
             let (root, _) = try DirectoryScanner().scan(path: path)
             let start = Date()
-            let tileSet = TileSet(root: root, size: size, measure: measure)
+            let tileSet = TileSet(root: root, size: size, measure: measure, style: TileStyle(mode: color))
             let layoutTime = Date().timeIntervalSince(start)
 
             let view = TreemapBaseLayer(tileSet: tileSet, asynchronous: false)

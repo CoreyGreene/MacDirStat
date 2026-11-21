@@ -14,11 +14,16 @@ struct TreemapBaseLayer: View, Equatable {
     var body: some View {
         Canvas(rendersAsynchronously: asynchronous) { context, _ in
             for (index, tile) in tileSet.tiles.enumerated() {
-                if let growth = tileSet.growthColors {
+                defer {
+                    if let dimmed = tileSet.dimmed, dimmed[index] {
+                        context.fill(Path(tile.rect), with: .color(.black.opacity(0.72)))
+                    }
+                }
+                if let custom = tileSet.customColors {
                     if case .folder = tile.kind {
                         context.fill(Path(tile.rect), with: .color(Self.background))
                     } else {
-                        shade(tile.rect, growth[index], in: &context)
+                        shade(tile.rect, custom[index], in: &context)
                     }
                     continue
                 }
@@ -103,7 +108,17 @@ struct TreemapView: View {
         let root: ObjectIdentifier?
         let measure: SizeMeasure
         let treeVersion: Int
+        let colorMode: ColorMode
         let comparison: UUID?
+        let untouched: UntouchedFilter?
+    }
+
+    private func style() -> TileStyle {
+        var style = TileStyle(mode: model.colorMode, comparison: model.comparison)
+        if model.sidebarTab == .untouched {
+            style.highlight = Set(model.untouchedMatches().map(\.id))
+        }
+        return style
     }
 
     var body: some View {
@@ -141,19 +156,19 @@ struct TreemapView: View {
                     }
                 }
                 .task(id: LayoutKey(size: geometry.size, root: model.zoomRoot?.id, measure: model.measure,
-                                    treeVersion: model.treeVersion,
-                                    comparison: model.colorMode == .growth ? model.comparison?.id : nil)) {
+                                    treeVersion: model.treeVersion, colorMode: model.colorMode,
+                                    comparison: model.comparison?.id,
+                                    untouched: model.sidebarTab == .untouched ? model.untouchedFilter : nil)) {
                     hoverTile = nil
                     if let root = model.zoomRoot {
-                        tileSet = TileSet(root: root, size: geometry.size, measure: model.measure,
-                                          comparison: model.colorMode == .growth ? model.comparison : nil)
+                        tileSet = TileSet(root: root, size: geometry.size, measure: model.measure, style: style())
                     } else {
                         tileSet = .empty
                     }
                 }
             }
             HoverInfoBar(tile: hoverTile, total: model.zoomRoot?.size(model.measure) ?? 0, measure: model.measure,
-                         comparison: model.colorMode == .growth ? model.comparison : nil)
+                         comparison: model.colorMode == .growth ? model.comparison : nil, colorMode: model.colorMode)
         }
     }
 }
@@ -163,6 +178,7 @@ private struct HoverInfoBar: View {
     let total: Int64
     let measure: SizeMeasure
     let comparison: Comparison?
+    var colorMode: ColorMode = .type
 
     var body: some View {
         HStack(spacing: 8) {
@@ -174,6 +190,12 @@ private struct HoverInfoBar: View {
                 if total > 0 {
                     Text((Double(bytes) / Double(total)).formatted(.percent.precision(.fractionLength(1))))
                         .monospacedDigit().foregroundStyle(.secondary)
+                }
+                if colorMode == .age || colorMode == .lastUsed, tile.kind != .folder {
+                    let node = tile.node
+                    let stamp = colorMode == .age ? (node.isDirectory ? node.newestModified : node.modified) : node.lastUsed
+                    Text("\(colorMode == .age ? "modified" : "used") \(AgeBuckets.describe(stamp))")
+                        .foregroundStyle(.secondary)
                 }
                 if let comparison, let change = comparison.change(for: tile.node) {
                     let delta = change.delta
@@ -220,11 +242,33 @@ struct LegendBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.colorMode == .growth, model.comparison != nil {
-            growthLegend
-        } else {
-            typeLegend
+        switch model.colorMode {
+        case .growth where model.comparison != nil: growthLegend
+        case .age: ageLegend("Last modified:")
+        case .lastUsed: ageLegend("Last used:")
+        default: typeLegend
         }
+    }
+
+    private func ageLegend(_ title: String) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+            ForEach(Array(zip(AgeBuckets.labels, AgeBuckets.colors)), id: \.0) { label, color in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+                    Text(label)
+                }
+            }
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2).fill(AgeBuckets.unknown).frame(width: 10, height: 10)
+                Text("Unknown / many small")
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .frame(height: 24)
     }
 
     private var growthLegend: some View {

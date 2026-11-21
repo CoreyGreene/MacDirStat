@@ -24,18 +24,19 @@ struct SidebarView: View {
 
         @Bindable var bindable = model
         VStack(spacing: 0) {
-            if model.comparison != nil {
-                Picker("Sidebar", selection: $bindable.sidebarTab) {
-                    Text("Files").tag(AppModel.SidebarTab.files)
-                    Text("Changes").tag(AppModel.SidebarTab.changes)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(8)
-                Divider()
+            Picker("Sidebar", selection: $bindable.sidebarTab) {
+                Text("Files").tag(AppModel.SidebarTab.files)
+                if model.comparison != nil { Text("Changes").tag(AppModel.SidebarTab.changes) }
+                Text("Big & Untouched").tag(AppModel.SidebarTab.untouched)
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(8)
+            Divider()
             if model.sidebarTab == .changes, let comparison = model.comparison {
                 ChangesView(comparison: comparison)
+            } else if model.sidebarTab == .untouched {
+                UntouchedView()
             } else {
             SidebarHeader()
             Divider()

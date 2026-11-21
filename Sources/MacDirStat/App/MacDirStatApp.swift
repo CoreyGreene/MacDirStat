@@ -10,7 +10,8 @@ enum Main {
         //   MacDirStat --compare <folder> [--db file] [--png out.png] [--save]   changes since the last snapshot
         //   MacDirStat --bench <folder>
         //   MacDirStat --disk [folder] [--png out.png]   disk bar numbers (optionally with a scan placed in it)
-        //   MacDirStat --render <folder> <output.png> [--measure onDisk|reclaimable|logical]
+        //   MacDirStat --render <folder> <output.png> [--measure onDisk|reclaimable|logical] [--color type|age|lastUsed]
+        //   MacDirStat --untouched <folder> [--min bytes] [--months n]   big items nothing has used lately
         let args = CommandLine.arguments
         func value(after flag: String) -> String? {
             args.firstIndex(of: flag).flatMap { $0 + 1 < args.count && !args[$0 + 1].hasPrefix("--") ? args[$0 + 1] : nil }
@@ -20,6 +21,11 @@ enum Main {
         if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
             CLI.scan(args[i + 1], engine: value(after: "--engine") ?? "fast",
                      saveTo: args.contains("--save") ? database : nil)
+            exit(0)
+        }
+        if let folder = value(after: "--untouched") {
+            CLI.untouched(folder, minimumBytes: Int64(value(after: "--min") ?? "") ?? 500_000_000,
+                          months: Int(value(after: "--months") ?? "") ?? 6)
             exit(0)
         }
         if let folder = value(after: "--compare") {
@@ -44,7 +50,10 @@ enum Main {
         }
         if let i = args.firstIndex(of: "--render"), i + 2 < args.count {
             let measure = args.firstIndex(of: "--measure").flatMap { $0 + 1 < args.count ? SizeMeasure(rawValue: args[$0 + 1]) : nil }
-            MainActor.assumeIsolated { CLI.render(args[i + 1], to: args[i + 2], measure: measure ?? .onDisk) }
+            let color = args.firstIndex(of: "--color").flatMap { $0 + 1 < args.count ? ColorMode(rawValue: args[$0 + 1]) : nil }
+            MainActor.assumeIsolated {
+                CLI.render(args[i + 1], to: args[i + 2], measure: measure ?? .onDisk, color: color ?? .type)
+            }
             exit(0)
         }
         MacDirStatApp.main()

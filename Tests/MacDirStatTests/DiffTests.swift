@@ -180,7 +180,7 @@ struct ComparisonModelTests {
         let grown = try #require(TreeEditor.find(fixture.path("nested/b/grown.bin"), under: after))
         #expect(comparison.change(for: grown)?.kind == .new)
         let tiles = TileSet(root: after, size: CGSize(width: 600, height: 400), comparison: comparison)
-        #expect(tiles.growthColors?.count == tiles.tiles.count)
+        #expect(tiles.customColors?.count == tiles.tiles.count)
 
         model.endComparison()
         #expect(model.comparison == nil && model.colorMode == .type && model.sidebarTab == .files)
