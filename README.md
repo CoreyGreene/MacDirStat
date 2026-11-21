@@ -16,7 +16,16 @@ The same binary has two headless modes, useful for checking numbers without the 
 
 ```bash
 build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents          # totals + largest items; compare with `du -sk`
+build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents --engine posix   # same, using the simple reference scanner
+build/Winderstat.app/Contents/MacOS/Winderstat --bench ~/Documents         # time both scanners, check they agree
 build/Winderstat.app/Contents/MacOS/Winderstat --render ~/Documents out.png # draws the treemap to a PNG
+```
+
+### Tests
+
+```bash
+swift test                                                         # fixture-based tests (~10 s)
+WINDERSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also compare both scanners on real folders
 ```
 
 ## Using the app
@@ -34,7 +43,10 @@ Nothing is ever deleted. Phase 1 is read-only.
 
 | File | What it does |
 |---|---|
-| `Scanner/DirectoryScanner.swift` | Walks folders with `opendir`/`readdir`/`fstatat` on a background thread. Size on disk = `st_blocks × 512`. Hard links counted once, symlinks not followed, other volumes skipped, iCloud placeholders flagged. |
+| `Scanner/DirectoryScanner.swift` | The fast scanner: `getattrlistbulk` (batches of entries with attributes per system call) on a pool of worker threads. Size on disk = allocated bytes, rounded up to 512 like `du`. Symlinks not followed, other volumes and automounts skipped, iCloud placeholders flagged. |
+| `Scanner/POSIXScanner.swift` | The simple single-threaded `readdir` + `fstatat` scanner from Phase 1, kept as the reference the fast one is tested against. |
+| `Scanner/ScanTypes.swift` | Stats, progress, errors, and `HardLinkGroups` (counts each hard-linked file once, charged to its alphabetically-first path). |
+| `Tests/WinderstatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
 | `Model/FileCategory.swift` | Extension → category → color. |
 | `Treemap/TreemapLayout.swift` | Squarified treemap layout, hit testing. Items too small to see get lumped into one "many small items" block. |

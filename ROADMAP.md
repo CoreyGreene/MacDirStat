@@ -36,12 +36,22 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 **Goal:** the numbers are right on a real Mac, including the APFS cases, and a whole-disk scan is fast.
 
-### Session 2.1: Test harness + faster scanner
-- [ ] Add a `swift test` target with a **fixture builder**: it creates a temp folder with known contents (plain files, hard links, symlink loops, sparse files, `cp -c` APFS clones, compressed files, unreadable folders) and checks the scanner's results.
-- [ ] Switch the scanner to **`getattrlistbulk`**: one system call returns attributes for many entries at once, instead of one `fstatat` per file.
-- [ ] Scan sibling folders **in parallel** (a work-stealing pool across CPU cores).
-- [ ] Record modified and accessed dates per file (needed by Phases 4 and 6).
-- **Done when:** tests pass; `repos` still matches `du` exactly; the scan is ≥3× faster than Phase 1's 4.0 s.
+### Session 2.1: Test harness + faster scanner ✅ (2026-11-21)
+- [x] `swift test` target with a **fixture builder**: plain files, hard links, a symlink loop, a sparse file, an APFS clone, an unreadable folder, 60-deep nesting, 5,000-file folder, unicode names. 15 tests.
+- [x] Scanner switched to **`getattrlistbulk`**, run **in parallel** on all 18 cores via a shared folder queue.
+- [x] Modified and accessed dates recorded per item.
+- [x] Phase 1 scanner kept as `POSIXScanner`, the reference the fast one is checked against (`--engine posix`, `--bench`).
+- [x] **Found and fixed:** in a parallel scan, which hard-link name got charged the size changed from run to run. Now always charged to the alphabetically-first path, so scans are comparable (needed for Phase 4).
+- **Result:** all tests pass. Opt-in real-folder test: ~887k unchanged files across `/Applications`, `/Library`, `~/Library`, `/usr`, `/opt` and `repos` match the reference exactly, and totals match `du -sk`.
+
+  | Folder (warm cache, median of 5) | Reference | Fast | Speed-up |
+  |---|---|---|---|
+  | `~/Documents/repos` (292k files) | 2.59 s | 0.33 s | **7.8×** |
+  | `/Applications` (364k files) | 2.94 s | 0.44 s | **6.8×** |
+  | `/usr` | 0.095 s | 0.026 s | 3.6× |
+  | `~/Library` | 2.15 s | 1.23 s | 1.7× ⚠️ |
+
+  ⚠️ `~/Library` is limited by macOS privacy checks, not the scanner: `Group Containers` holds 3 readable files but 108 protected folders, at ~9 ms each in the system's permission check. Session 2.3 (Full Disk Access) should mostly remove that.
 
 ### Session 2.2: APFS honesty
 - [ ] **Clones:** read `ATTR_CMNEXT_PRIVATESIZE` (the bytes a file *doesn't* share with clones). Show "On disk" vs "Unique" (the space you'd actually get back by deleting).
@@ -168,4 +178,4 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**Phase 2, Session 2.1:** test harness and the `getattrlistbulk` scanner.
+**Phase 2, Session 2.2: APFS honesty.** Read `ATTR_CMN_EXT`/`ATTR_CMNEXT_PRIVATESIZE` in the bulk scanner for "unique" size (the fixture already has a clone pair to test against), show logical vs on-disk, and draw iCloud placeholders differently. Work continues on branch `phase-2-numbers`.

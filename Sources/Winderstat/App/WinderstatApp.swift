@@ -5,11 +5,17 @@ import SwiftUI
 enum Main {
     static func main() {
         // Command-line modes, handy for checking numbers without the UI:
-        //   Winderstat --scan <folder>
+        //   Winderstat --scan <folder> [--engine posix]
+        //   Winderstat --bench <folder>
         //   Winderstat --render <folder> <output.png>
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--scan"), i + 1 < args.count {
-            CLI.scan(args[i + 1])
+            let engine = args.firstIndex(of: "--engine").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "fast"
+            CLI.scan(args[i + 1], engine: engine)
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--bench"), i + 1 < args.count {
+            CLI.bench(args[i + 1])
             exit(0)
         }
         if let i = args.firstIndex(of: "--render"), i + 2 < args.count {

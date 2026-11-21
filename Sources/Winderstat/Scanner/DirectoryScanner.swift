@@ -1,89 +1,39 @@
 import Foundation
 import Darwin
 
-struct ScanStats: Sendable {
-    var files = 0
-    var directories = 0
-    var hardLinkDuplicates = 0
-    var cloudPlaceholders = 0
-    var otherVolumesSkipped = 0
-    var unreadablePaths: [String] = []
-    var duration: TimeInterval = 0
-}
-
-enum ScanError: LocalizedError {
-    case cannotRead(String, Int32)
-    case cancelled
-
-    var errorDescription: String? {
-        switch self {
-        case let .cannotRead(path, code): "Couldn't read \(path): \(String(cString: strerror(code)))"
-        case .cancelled: "Scan cancelled"
-        }
-    }
-}
-
-/// Thread-safe progress shared between the scanning thread and the UI.
-final class ScanProgress: @unchecked Sendable {
-    private let lock = NSLock()
-    private var files = 0
-    private var bytes: Int64 = 0
-    private var currentPath = ""
-    private var cancelled = false
-
-    func report(files: Int, bytes: Int64, path: String) {
-        lock.lock(); defer { lock.unlock() }
-        self.files = files; self.bytes = bytes; self.currentPath = path
-    }
-
-    func snapshot() -> (files: Int, bytes: Int64, path: String) {
-        lock.lock(); defer { lock.unlock() }
-        return (files, bytes, currentPath)
-    }
-
-    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
-
-    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
-}
-
-/// Walks a folder with POSIX calls (opendir/readdir/fstatat) and builds a `FileNode` tree.
+/// The fast scanner. Same results as `POSIXScanner`, built differently:
 ///
-/// Sizes are "on disk" (st_blocks * 512), the same number `du` reports:
-/// - Hard links are counted once (like `du`).
-/// - Symlinks are never followed.
-/// - Other volumes (mounted disks inside the folder) are skipped.
-/// - iCloud "dataless" placeholders are flagged; they use ~0 bytes locally.
+/// - **`getattrlistbulk`** reads a whole batch of directory entries *with* their attributes in one
+///   system call, instead of `readdir` plus one `fstatat` per file.
+/// - **Parallel:** a pool of worker threads pulls folders from a shared queue. Each worker owns the
+///   folders it scans, so the tree is built without locks; only hard-link bookkeeping is shared.
+/// - Sizes, totals and sorting are done in one pass after all workers finish.
+///
+/// Size rules (match `du`): on-disk size = allocated bytes rounded up to 512; hard links counted once
+/// (see `HardLinkGroups`);
+/// symlinks never followed; other volumes and automount triggers skipped; iCloud placeholders flagged.
 final class DirectoryScanner {
-    private struct InodeKey: Hashable { let device: Int32; let inode: UInt64 }
-
-    /// st_flags bit for files whose contents live only in the cloud (SF_DATALESS).
-    private static let datalessFlag: UInt32 = 0x4000_0000
-
     private let progress: ScanProgress?
-    private var stats = ScanStats()
-    private var seenHardLinks = Set<InodeKey>()
-    private var rootDevice: Int32 = 0
-    private var bytesSeen: Int64 = 0
-    private var lastReportedFiles = 0
+    private let workerCount: Int
 
-    init(progress: ScanProgress? = nil) {
+    init(progress: ScanProgress? = nil, workerCount: Int = ProcessInfo.processInfo.activeProcessorCount) {
         self.progress = progress
+        self.workerCount = max(1, workerCount)
     }
 
-    /// Runs a scan on a dedicated thread with a large stack (deep folder trees recurse deeply).
+    /// Runs a scan off the main thread and returns when it's done.
     static func scanInBackground(path: String, progress: ScanProgress) async throws -> (FileNode, ScanStats) {
         try await withCheckedThrowingContinuation { continuation in
             let thread = Thread {
                 do {
-                    let result = try DirectoryScanner(progress: progress).scan(path: path)
-                    continuation.resume(returning: result)
+                    continuation.resume(returning: try DirectoryScanner(progress: progress).scan(path: path))
                 } catch {
                     continuation.resume(throwing: error)
                 }
             }
-            thread.stackSize = 64 << 20
+            thread.stackSize = 64 << 20 // the final totals pass recurses once per folder level
             thread.qualityOfService = .userInitiated
-            thread.name = "Winderstat scanner"
+            thread.name = "Winderstat scan coordinator"
             thread.start()
         }
     }
@@ -93,110 +43,338 @@ final class DirectoryScanner {
         let path = (rawPath as NSString).standardizingPath
         var info = stat()
         guard lstat(path, &info) == 0 else { throw ScanError.cannotRead(path, errno) }
-        rootDevice = info.st_dev
 
+        var stats = ScanStats()
         let root: FileNode
+
         if (info.st_mode & S_IFMT) == S_IFDIR {
             root = FileNode(name: path, kind: .directory)
             root.allocatedSize = Int64(info.st_blocks) * 512
-            bytesSeen += root.allocatedSize
-            stats.directories += 1
-            try scanDirectory(root, path: path)
+            root.modified = Int64(info.st_mtimespec.tv_sec)
+            root.accessed = Int64(info.st_atimespec.tv_sec)
+            stats.directories = 1
+
+            let shared = SharedState(rootDevice: info.st_dev, progress: progress)
+            shared.queue.push([(root, path)])
+            stats.merge(runWorkers(shared))
+            if progress?.isCancelled == true { throw ScanError.cancelled }
+            stats.hardLinkDuplicates = shared.hardLinks.resolve()
+            Self.finalize(root)
         } else {
-            root = FileNode(name: path, kind: .file)
-            record(file: root, info: info)
+            // A single file: nothing to parallelize.
+            root = FileNode(name: path, kind: (info.st_mode & S_IFMT) == S_IFLNK ? .symlink : .file)
+            root.allocatedSize = Int64(info.st_blocks) * 512
+            root.logicalSize = Int64(info.st_size)
+            root.modified = Int64(info.st_mtimespec.tv_sec)
+            root.accessed = Int64(info.st_atimespec.tv_sec)
+            root.fileCount = 1
+            stats.files = 1
         }
 
         stats.duration = Date().timeIntervalSince(start)
-        progress?.report(files: stats.files, bytes: bytesSeen, path: path)
         return (root, stats)
     }
 
-    private func scanDirectory(_ node: FileNode, path: String) throws {
-        if progress?.isCancelled == true { throw ScanError.cancelled }
+    // MARK: - Workers
 
-        guard let dir = opendir(path) else {
-            node.unreadable = true
-            stats.unreadablePaths.append(path)
-            return
-        }
-        let dirFD = dirfd(dir)
-        var children: [FileNode] = []
-        var subdirectories: [(FileNode, String)] = []
+    private func runWorkers(_ shared: SharedState) -> ScanStats {
+        let group = DispatchGroup()
+        let resultsLock = NSLock()
+        var combined = ScanStats()
 
-        while let entry = readdir(dir) {
-            let name = withUnsafeMutablePointer(to: &entry.pointee.d_name) { pointer in
-                pointer.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+        for index in 0..<workerCount {
+            group.enter()
+            let thread = Thread {
+                var worker = Worker(shared: shared)
+                worker.run()
+                resultsLock.lock()
+                combined.merge(worker.stats)
+                resultsLock.unlock()
+                group.leave()
             }
-            if name == "." || name == ".." { continue }
-
-            var info = stat()
-            guard fstatat(dirFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue } // vanished mid-scan
-            let type = info.st_mode & S_IFMT
-            let childPath = path.hasSuffix("/") ? path + name : path + "/" + name
-
-            if type == S_IFDIR {
-                if info.st_dev != rootDevice {
-                    stats.otherVolumesSkipped += 1
-                    continue
-                }
-                let child = FileNode(name: name, kind: .directory)
-                child.allocatedSize = Int64(info.st_blocks) * 512 // the folder entry itself
-                bytesSeen += child.allocatedSize
-                stats.directories += 1
-                children.append(child)
-                subdirectories.append((child, childPath))
-            } else {
-                let child = FileNode(name: name, kind: type == S_IFLNK ? .symlink : .file)
-                record(file: child, info: info)
-                children.append(child)
-            }
+            thread.stackSize = 1 << 20
+            thread.qualityOfService = .userInitiated
+            thread.name = "Winderstat scanner \(index)"
+            thread.start()
         }
-        closedir(dir)
+        group.wait()
+        return combined
+    }
 
-        for (child, childPath) in subdirectories {
-            try scanDirectory(child, path: childPath)
-        }
-
-        var allocated = node.allocatedSize
+    /// Bottom-up pass: folder totals = own size + children; children sorted largest first.
+    static func finalize(_ node: FileNode) {
+        guard node.isDirectory else { return }
+        var allocated = node.allocatedSize // the folder entry's own blocks
         var logical: Int64 = 0
         var files = 0
-        for child in children {
-            child.parent = node
+        for child in node.children {
+            finalize(child)
             allocated += child.allocatedSize
             logical += child.logicalSize
             files += child.fileCount
         }
-        children.sort { $0.allocatedSize > $1.allocatedSize }
-        node.children = children
+        node.children.sort { $0.allocatedSize > $1.allocatedSize }
         node.allocatedSize = allocated
         node.logicalSize = logical
         node.fileCount = files
+    }
+}
 
-        if stats.files - lastReportedFiles >= 2_000 {
-            lastReportedFiles = stats.files
-            progress?.report(files: stats.files, bytes: bytesSeen, path: path)
-        }
+// MARK: - Shared state
+
+private final class SharedState: @unchecked Sendable {
+    let rootDevice: Int32
+    let progress: ScanProgress?
+    let queue = WorkQueue()
+    let hardLinks = HardLinkGroups()
+
+    init(rootDevice: Int32, progress: ScanProgress?) {
+        self.rootDevice = rootDevice
+        self.progress = progress
+    }
+}
+
+/// A stack of folders still to scan. `pop` blocks until work arrives or everything is finished.
+private final class WorkQueue: @unchecked Sendable {
+    typealias Item = (node: FileNode, path: String)
+
+    private let condition = NSCondition()
+    private var stack: [Item] = []
+    private var outstanding = 0 // pushed but not yet finished
+    private var stopped = false
+
+    func push(_ items: [Item]) {
+        guard !items.isEmpty else { return }
+        condition.lock()
+        stack.append(contentsOf: items)
+        outstanding += items.count
+        condition.broadcast()
+        condition.unlock()
     }
 
-    private func record(file node: FileNode, info: stat) {
-        var allocated = Int64(info.st_blocks) * 512
-        if info.st_nlink > 1 {
-            let key = InodeKey(device: info.st_dev, inode: info.st_ino)
-            if !seenHardLinks.insert(key).inserted {
-                allocated = 0
-                node.isHardLinkDuplicate = true
-                stats.hardLinkDuplicates += 1
+    func pop() -> Item? {
+        condition.lock(); defer { condition.unlock() }
+        while stack.isEmpty, outstanding > 0, !stopped { condition.wait() }
+        if stopped || stack.isEmpty { return nil }
+        return stack.removeLast() // LIFO: depth-first keeps the queue small
+    }
+
+    /// Call after pushing an item's subfolders, so `outstanding` never hits zero early.
+    func finish() {
+        condition.lock()
+        outstanding -= 1
+        if outstanding == 0 { condition.broadcast() }
+        condition.unlock()
+    }
+
+    func stop() {
+        condition.lock()
+        stopped = true
+        condition.broadcast()
+        condition.unlock()
+    }
+}
+
+// MARK: - getattrlistbulk
+
+/// Attribute bits from <sys/attr.h>, spelled out so their types are unambiguous in Swift.
+private enum Attr {
+    static let cmnName: UInt32 = 0x0000_0001
+    static let cmnDevID: UInt32 = 0x0000_0002
+    static let cmnObjType: UInt32 = 0x0000_0008
+    static let cmnModTime: UInt32 = 0x0000_0400
+    static let cmnAccTime: UInt32 = 0x0000_1000
+    static let cmnFlags: UInt32 = 0x0004_0000
+    static let cmnFileID: UInt32 = 0x0200_0000
+    static let cmnError: UInt32 = 0x2000_0000
+    static let cmnReturnedAttrs: UInt32 = 0x8000_0000
+
+    static let dirMountStatus: UInt32 = 0x0000_0004
+    static let dirAllocSize: UInt32 = 0x0000_0008
+
+    static let fileLinkCount: UInt32 = 0x0000_0001
+    static let fileAllocSize: UInt32 = 0x0000_0004
+    static let fileDataLength: UInt32 = 0x0000_0200
+
+    static let mountPoint: UInt32 = 0x1 // DIR_MNTSTATUS_MNTPOINT
+    static let mountTrigger: UInt32 = 0x2 // DIR_MNTSTATUS_TRIGGER (automount, e.g. /net)
+
+    static let typeRegular: UInt32 = 1 // VREG
+    static let typeDirectory: UInt32 = 2 // VDIR
+    static let typeSymlink: UInt32 = 5 // VLNK
+
+    static let datalessFlag: UInt32 = 0x4000_0000 // SF_DATALESS: contents live in iCloud
+}
+
+private struct Worker {
+    let shared: SharedState
+    var stats = ScanStats()
+
+    private var pendingFiles = 0
+    private var pendingBytes: Int64 = 0
+    private static let bufferSize = 256 * 1024
+    private let buffer = UnsafeMutableRawPointer.allocate(byteCount: Worker.bufferSize, alignment: 16)
+
+    init(shared: SharedState) {
+        self.shared = shared
+    }
+
+    mutating func run() {
+        defer { buffer.deallocate() }
+        while let item = shared.queue.pop() {
+            if shared.progress?.isCancelled == true {
+                shared.queue.stop()
+                break
+            }
+            let subfolders = scanDirectory(item.node, path: item.path)
+            shared.queue.push(subfolders)
+            shared.queue.finish()
+        }
+        flushProgress(path: "")
+    }
+
+    private mutating func flushProgress(path: String) {
+        guard pendingFiles > 0 || pendingBytes > 0 else { return }
+        shared.progress?.add(files: pendingFiles, bytes: pendingBytes, path: path)
+        pendingFiles = 0
+        pendingBytes = 0
+    }
+
+    /// Reads one folder, creates its child nodes, and returns the subfolders still to scan.
+    private mutating func scanDirectory(_ node: FileNode, path: String) -> [WorkQueue.Item] {
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else {
+            node.unreadable = true
+            stats.unreadablePaths.append(path)
+            return []
+        }
+        defer { close(fd) }
+
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.commonattr = Attr.cmnReturnedAttrs | Attr.cmnError | Attr.cmnName | Attr.cmnDevID | Attr.cmnObjType
+            | Attr.cmnModTime | Attr.cmnAccTime | Attr.cmnFlags | Attr.cmnFileID
+        request.dirattr = Attr.dirMountStatus | Attr.dirAllocSize
+        request.fileattr = Attr.fileLinkCount | Attr.fileAllocSize | Attr.fileDataLength
+
+        let prefix = path.hasSuffix("/") ? path : path + "/"
+        var subfolders: [WorkQueue.Item] = []
+
+        while true {
+            let count = getattrlistbulk(fd, &request, buffer, Worker.bufferSize, 0)
+            if count < 0 {
+                if errno == EINTR { continue }
+                // Partial read: keep what we got, flag the folder.
+                node.unreadable = true
+                stats.unreadablePaths.append(path)
+                break
+            }
+            if count == 0 { break }
+
+            var entry = buffer
+            for _ in 0..<count {
+                let length = Int(entry.loadUnaligned(as: UInt32.self))
+                defer { entry += length }
+                if let item = parseEntry(entry, into: node, pathPrefix: prefix) {
+                    subfolders.append(item)
+                }
             }
         }
-        if info.st_flags & Self.datalessFlag != 0 {
-            node.isCloudPlaceholder = true
+
+        if pendingFiles >= 2_000 { flushProgress(path: path) }
+        return subfolders
+    }
+
+    /// Entry layout (each attribute present only if its bit is set in `returned`):
+    /// length · returned attrs · error · name · devid · objtype · modtime · acctime · flags · fileid ·
+    /// [dir] mountstatus · allocsize · [file] linkcount · allocsize · datalength
+    private mutating func parseEntry(_ entry: UnsafeMutableRawPointer, into parent: FileNode,
+                                     pathPrefix: String) -> WorkQueue.Item? {
+        var field = entry + MemoryLayout<UInt32>.size
+        let returned = field.loadUnaligned(as: attribute_set_t.self)
+        field += MemoryLayout<attribute_set_t>.size
+        let common = returned.commonattr
+
+        if common & Attr.cmnError != 0 {
+            let error = field.loadUnaligned(as: UInt32.self)
+            field += 4
+            if error != 0 { return nil } // couldn't read this entry's attributes
+        }
+
+        guard common & Attr.cmnName != 0 else { return nil }
+        let nameRef = field.loadUnaligned(as: attrreference_t.self)
+        let name = String(cString: (field + Int(nameRef.attr_dataoffset)).assumingMemoryBound(to: CChar.self))
+        field += MemoryLayout<attrreference_t>.size
+
+        var device: Int32 = 0
+        if common & Attr.cmnDevID != 0 { device = field.loadUnaligned(as: Int32.self); field += 4 }
+        var type: UInt32 = 0
+        if common & Attr.cmnObjType != 0 { type = field.loadUnaligned(as: UInt32.self); field += 4 }
+        var modified: Int64 = 0
+        if common & Attr.cmnModTime != 0 {
+            modified = Int64(field.loadUnaligned(as: timespec.self).tv_sec)
+            field += MemoryLayout<timespec>.size
+        }
+        var accessed: Int64 = 0
+        if common & Attr.cmnAccTime != 0 {
+            accessed = Int64(field.loadUnaligned(as: timespec.self).tv_sec)
+            field += MemoryLayout<timespec>.size
+        }
+        var flags: UInt32 = 0
+        if common & Attr.cmnFlags != 0 { flags = field.loadUnaligned(as: UInt32.self); field += 4 }
+        var fileID: UInt64 = 0
+        if common & Attr.cmnFileID != 0 { fileID = field.loadUnaligned(as: UInt64.self); field += 8 }
+
+        if type == Attr.typeDirectory {
+            var mountStatus: UInt32 = 0
+            if returned.dirattr & Attr.dirMountStatus != 0 { mountStatus = field.loadUnaligned(as: UInt32.self); field += 4 }
+            var allocated: Int64 = 0
+            if returned.dirattr & Attr.dirAllocSize != 0 { allocated = field.loadUnaligned(as: Int64.self); field += 8 }
+
+            if device != shared.rootDevice || mountStatus & (Attr.mountPoint | Attr.mountTrigger) != 0 {
+                stats.otherVolumesSkipped += 1
+                return nil
+            }
+            let child = FileNode(name: name, kind: .directory)
+            child.parent = parent
+            child.allocatedSize = Self.roundUpToBlock(allocated)
+            child.modified = modified
+            child.accessed = accessed
+            parent.children.append(child)
+            stats.directories += 1
+            pendingBytes += child.allocatedSize
+            return (child, pathPrefix + name)
+        }
+
+        var linkCount: UInt32 = 1
+        if returned.fileattr & Attr.fileLinkCount != 0 { linkCount = field.loadUnaligned(as: UInt32.self); field += 4 }
+        var allocated: Int64 = 0
+        if returned.fileattr & Attr.fileAllocSize != 0 { allocated = field.loadUnaligned(as: Int64.self); field += 8 }
+        var logical: Int64 = 0
+        if returned.fileattr & Attr.fileDataLength != 0 { logical = field.loadUnaligned(as: Int64.self); field += 8 }
+
+        let child = FileNode(name: name, kind: type == Attr.typeSymlink ? .symlink : .file)
+        child.parent = parent
+        let onDisk = Self.roundUpToBlock(allocated)
+        if linkCount > 1 { shared.hardLinks.add(child, device: device, inode: fileID) }
+        if flags & Attr.datalessFlag != 0 {
+            child.isCloudPlaceholder = true
             stats.cloudPlaceholders += 1
         }
-        node.allocatedSize = allocated
-        node.logicalSize = Int64(info.st_size)
-        node.fileCount = 1
+        child.allocatedSize = onDisk
+        child.logicalSize = logical
+        child.modified = modified
+        child.accessed = accessed
+        child.fileCount = 1
+        parent.children.append(child)
         stats.files += 1
-        bytesSeen += allocated
+        pendingFiles += 1
+        pendingBytes += linkCount > 1 ? 0 : onDisk // hard links: counted at the end, once
+        return nil
+    }
+
+    /// `stat` reports allocation in 512-byte blocks, rounded up; do the same so totals match `du`.
+    private static func roundUpToBlock(_ bytes: Int64) -> Int64 {
+        (bytes + 511) / 512 * 512
     }
 }

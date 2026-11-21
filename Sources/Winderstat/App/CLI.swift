@@ -3,10 +3,15 @@ import SwiftUI
 
 /// Command-line helpers for checking scan results against `du` and rendering the treemap to a PNG.
 enum CLI {
-    static func scan(_ rawPath: String) {
+    static func runScan(_ path: String, engine: String) throws -> (FileNode, ScanStats) {
+        engine == "posix" ? try POSIXScanner().scan(path: path) : try DirectoryScanner().scan(path: path)
+    }
+
+    static func scan(_ rawPath: String, engine: String = "fast") {
         let path = (rawPath as NSString).expandingTildeInPath
         do {
-            let (root, stats) = try DirectoryScanner().scan(path: path)
+            let (root, stats) = try runScan(path, engine: engine)
+            print("Engine:   \(engine == "posix" ? "posix (reference)" : "fast (getattrlistbulk, parallel)")")
             print("Scanned:  \(root.path)")
             print("On disk:  \(root.allocatedSize / 1024) KiB (\(formatBytes(root.allocatedSize)))   ← compare with `du -sk`")
             print("Logical:  \(formatBytes(root.logicalSize))")
@@ -19,6 +24,32 @@ enum CLI {
                 let pad = String(repeating: " ", count: max(0, 12 - kib.count))
                 print("\(pad)\(kib) KiB  \(child.name)\(child.isDirectory ? "/" : "")")
             }
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+    }
+
+    /// Times both engines on the same folder, alternating to keep the file cache equally warm.
+    static func bench(_ rawPath: String, runs: Int = 5) {
+        let path = (rawPath as NSString).expandingTildeInPath
+        do {
+            _ = try runScan(path, engine: "fast") // warm the cache
+            var times: [String: [Double]] = ["posix": [], "fast": []]
+            var totals: [String: Int64] = [:]
+            for _ in 0..<runs {
+                for engine in ["posix", "fast"] {
+                    let (root, stats) = try runScan(path, engine: engine)
+                    times[engine]!.append(stats.duration)
+                    totals[engine] = root.allocatedSize
+                }
+            }
+            func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+            let posix = median(times["posix"]!), fast = median(times["fast"]!)
+            print("Folder: \(path)   (\(runs) runs each, median)")
+            print(String(format: "  posix (reference): %.3f s", posix))
+            print(String(format: "  fast:              %.3f s   → %.1f× faster", fast, posix / fast))
+            print("  totals match: \(totals["posix"] == totals["fast"] ? "yes" : "NO") (\(totals["fast"]! / 1024) KiB)")
         } catch {
             FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
             exit(1)

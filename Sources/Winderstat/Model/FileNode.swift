@@ -16,6 +16,9 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     var logicalSize: Int64 = 0
     /// Number of files at or below this node.
     var fileCount: Int = 0
+    /// Last modified / last accessed, in seconds since 1970 (this item only, not aggregated).
+    var modified: Int64 = 0
+    var accessed: Int64 = 0
 
     var unreadable = false
     var isCloudPlaceholder = false

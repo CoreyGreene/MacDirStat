@@ -9,6 +9,12 @@ let package = Package(
             name: "Winderstat",
             path: "Sources/Winderstat",
             swiftSettings: [.swiftLanguageMode(.v5)]
-        )
+        ),
+        .testTarget(
+            name: "WinderstatTests",
+            dependencies: ["Winderstat"],
+            path: "Tests/WinderstatTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
