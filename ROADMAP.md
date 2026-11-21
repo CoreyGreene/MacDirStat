@@ -1,4 +1,4 @@
-# Winderstat Roadmap
+# MacDirStat Roadmap
 
 Each phase ends with something you can use, not just plumbing. Phases are split into **sessions**: chunks that fit in a spare-usage block at the end of a week. Each one is finished, tested and committed on its own.
 
@@ -36,25 +36,53 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 **Goal:** the numbers are right on a real Mac, including the APFS cases, and a whole-disk scan is fast.
 
-### Session 2.1: Test harness + faster scanner
-- [ ] Add a `swift test` target with a **fixture builder**: it creates a temp folder with known contents (plain files, hard links, symlink loops, sparse files, `cp -c` APFS clones, compressed files, unreadable folders) and checks the scanner's results.
-- [ ] Switch the scanner to **`getattrlistbulk`**: one system call returns attributes for many entries at once, instead of one `fstatat` per file.
-- [ ] Scan sibling folders **in parallel** (a work-stealing pool across CPU cores).
-- [ ] Record modified and accessed dates per file (needed by Phases 4 and 6).
-- **Done when:** tests pass; `repos` still matches `du` exactly; the scan is ≥3× faster than Phase 1's 4.0 s.
+### Session 2.1: Test harness + faster scanner ✅ (2026-11-21)
+- [x] `swift test` target with a **fixture builder**: plain files, hard links, a symlink loop, a sparse file, an APFS clone, an unreadable folder, 60-deep nesting, 5,000-file folder, unicode names. 15 tests.
+- [x] Scanner switched to **`getattrlistbulk`**, run **in parallel** on all 18 cores via a shared folder queue.
+- [x] Modified and accessed dates recorded per item.
+- [x] Phase 1 scanner kept as `POSIXScanner`, the reference the fast one is checked against (`--engine posix`, `--bench`).
+- [x] **Found and fixed:** in a parallel scan, which hard-link name got charged the size changed from run to run. Now always charged to the alphabetically-first path, so scans are comparable (needed for Phase 4).
+- **Result:** all tests pass. Opt-in real-folder test: ~887k unchanged files across `/Applications`, `/Library`, `~/Library`, `/usr`, `/opt` and `repos` match the reference exactly, and totals match `du -sk`.
 
-### Session 2.2: APFS honesty
-- [ ] **Clones:** read `ATTR_CMNEXT_PRIVATESIZE` (the bytes a file *doesn't* share with clones). Show "On disk" vs "Unique" (the space you'd actually get back by deleting).
-- [ ] **Compression:** show logical vs on-disk side by side (`/Applications` is 23.9 GB logical but 16.0 GB on disk).
-- [ ] **iCloud placeholders:** dimmed or hatched blocks in the treemap.
-- **Done when:** the fixture's clone pair shows full size each but tiny unique size; the UI explains the difference in a tooltip.
+  | Folder (warm cache, median of 5) | Reference | Fast | Speed-up |
+  |---|---|---|---|
+  | `~/Documents/repos` (292k files) | 2.59 s | 0.33 s | **7.8×** |
+  | `/Applications` (364k files) | 2.94 s | 0.44 s | **6.8×** |
+  | `/usr` | 0.095 s | 0.026 s | 3.6× |
+  | `~/Library` | 2.15 s | 1.23 s | 1.7× ⚠️ |
 
-### Session 2.3: Whole-disk scan + the honest disk bar
-- [ ] **Scan "Macintosh HD":** scan the Data volume and skip firmlinked duplicates, so nothing is counted twice.
-- [ ] **Disk bar** across the top: *files we scanned · unreadable · local snapshots (`tmutil listlocalsnapshots`) · purgeable · system volume · free*. It should add up to `df` totals, with the gaps named.
-- [ ] **Full Disk Access onboarding:** detect whether it's granted (try reading a known protected path), and show a one-time sheet with a button to the right settings pane.
-- **Done when:** a whole-disk scan's buckets add up to `df` within 1%, with every gap labeled.
-- 🧭 **You decide:** scan the whole disk by default on launch, or keep folder-first?
+  ⚠️ `~/Library` is limited by macOS privacy checks, not the scanner: `Group Containers` holds 3 readable files but 108 protected folders, at ~9 ms each in the system's permission check. Session 2.3 (Full Disk Access) should mostly remove that.
+
+### Session 2.2: APFS honesty ✅ (2026-11-21)
+- [x] **Reclaimable size** for every file and folder: the space deleting it would actually free.
+  - Unedited clones free nothing on their own. A folder holding a *whole* clone family (or every name of a hard link) gets one copy back.
+  - Reads APFS's private size, clone ID, clone family count and "may share blocks" flag.
+- [x] **Size by** switch in the toolbar: **On Disk** (like `du`) · **Reclaimable** · **File Size** (like Finder). Drives the list, the treemap, the breadcrumb and the hover bar.
+- [x] Treemap: **striped** blocks share most of their space with clones. **Dimmed + striped** blocks are iCloud-only. Legend and tooltips explain both.
+- [x] Fixture gained a clone family, an edited clone and a family split across folders. 23 tests.
+- **Found along the way** (each by comparing against the reference scanner on real folders):
+  - Private size is costly when 18 threads ask at once. The fast scanner now asks only for flagged files that aren't unedited clones (/Applications stayed at about 0.45 s instead of 1.5 s).
+  - APFS reports private = 0 for **compressed** files and **resource-fork** data (e.g. a custom `Icon\r`), though nothing is shared. Both are handled.
+  - The sealed **system volume** (`/usr`, `/System`) is read-only, so its reclaimable size is 0.
+- **Result:** about 1.1M unchanged files across `/Applications`, `/Library`, `~/Library`, `/usr`, `/opt`, `/System/Library/Frameworks` and `repos` match the reference exactly, reclaimable size included.
+- **Real-world payoff:** `model-bench` is **95 GB on disk but only about 5 GB reclaimable**. Every test is an APFS clone of `results/base-…` (2 × 2.44 GB). `repos` overall: 163 GB on disk, about 60 GB reclaimable.
+- Known limit: an *edited* clone gets a new clone ID, so it can't be linked back to its family. A folder whose family has an edited member *outside* it may look slightly more reclaimable than it is.
+
+### Session 2.3: Whole-disk scan + the honest disk bar ✅ (2026-11-21)
+- [x] **Scan Macintosh HD:** walks the Data volume (`/System/Volumes/Data`) directly, so firmlinked folders aren't counted twice. Paths display as `/Users/…` (read from `/usr/share/firmlinks`). Picking `/` scans the Data volume.
+- [x] **Disk bar** across the top, from `diskutil apfs list`: *your scan · rest of Data (or "not seen by scan") · macOS · system support volumes (Preboot, VM, Recovery, Update) · APFS overhead · free*, plus the purgeable amount. Slices always sum to the disk's capacity, and every slice's tooltip explains it.
+- [x] **Full Disk Access** check (opening the privacy database) and a banner: Open Settings, Check Again, Relaunch, Not Now.
+- [x] CLI: `--disk [folder] [--png out.png]` prints and renders the bar. 29 tests, including diskutil parsing, slices summing to capacity, firmlink mapping, and a live check against `df`.
+- **Verified on this Mac:**
+  - Whole-disk scan: **1.18M items in 4.0 s** (busy machine), **228 MB** of memory.
+  - On-disk total within **7 MB of `du -skx`** (0.0015%, live churn). Same 682 unreadable folders as `du`.
+  - Data volume: diskutil 456.1 GB = `df` 456.09 GB. Container overhead 207 MB.
+- **What the bar shows:** 393 GB of files (clones once) · **63 GB not seen** (mostly the ~685 folders blocked without Full Disk Access; the Data volume has no snapshots) · macOS 14 GB · support volumes 38 GB (**Preboot 20 GB**, VM 13 GB) · 486 GB free (+14 GB purgeable).
+- 🧭 Decided for now: keep folder-first, with a prominent **Scan Macintosh HD** button. Easy to flip later.
+- ✅ **Full Disk Access confirmed working** by you on 2026-11-21. Note: the build is ad-hoc signed, so macOS will likely forget the grant after each rebuild. A stable self-signed certificate would fix that (see below).
+
+### Session 2.4 (small follow-up): stable code signing
+- [ ] Sign `build-app.sh` builds with a local self-signed "MacDirStat Dev" certificate, so Full Disk Access survives rebuilds.
 
 ---
 
@@ -82,7 +110,7 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 **Goal:** answer "where did my space go since last week?", the thing no existing tool does well.
 
 ### Session 4.1: Save scans
-- [ ] Save each scan to **SQLite** in `~/Library/Application Support/Winderstat/`: folder sizes to a configurable depth, plus individual files over 50 MB, to keep it small.
+- [ ] Save each scan to **SQLite** in `~/Library/Application Support/MacDirStat/`: folder sizes to a configurable depth, plus individual files over 50 MB, to keep it small.
 - [ ] **History** sidebar section: past scans of the current folder with date and total.
 - **Done when:** a whole-disk snapshot is under ~20 MB and loads in under a second.
 
@@ -155,7 +183,8 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 ## Phase 8: Share it (optional)
 
 ### Session 8.1: Make it real
-- [ ] 🧭 **Final name** and app icon.
+- [x] ~~Final name~~: **MacDirStat** (2026-11-21). Before sharing publicly, check Apple's guidelines on using "Mac" in app names.
+- [ ] 🧭 App icon.
 - [ ] Apple Developer ID ($99/yr), **signing + notarization** in `build-app.sh`, a DMG.
 - [ ] Sparkle for auto-updates.
 
@@ -168,4 +197,8 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 
 ## Next up
 
-**Phase 2, Session 2.1:** test harness and the `getattrlistbulk` scanner.
+**Phase 2 is complete** and merged to `main`. Re-grant Full Disk Access to `build/MacDirStat.app`: the rename means a new app name, bundle ID and signature.
+
+Then either:
+- **Session 2.4 (small):** stable code signing, so Full Disk Access survives rebuilds, or
+- **Phase 3, Session 3.1:** Move to Trash with a confirmation sheet and guard rails. Start a `phase-3-cleanup` branch.

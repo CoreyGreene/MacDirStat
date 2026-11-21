@@ -1,4 +1,4 @@
-# Winderstat
+# MacDirStat
 
 A native macOS disk-usage treemap, in the spirit of WinDirStat. Personal project. See [ROADMAP.md](ROADMAP.md) for the phases and [PLAN.md](PLAN.md) for design notes.
 
@@ -8,24 +8,37 @@ A native macOS disk-usage treemap, in the spirit of WinDirStat. Personal project
 ./build-app.sh --open
 ```
 
-That builds `build/Winderstat.app` (release, ad-hoc signed) and launches it. For a quick debug run without bundling: `swift run`.
+That builds `build/MacDirStat.app` (release, ad-hoc signed) and launches it. For a quick debug run without bundling: `swift run`.
 
 ### Command-line checks
 
 The same binary has two headless modes, useful for checking numbers without the UI:
 
 ```bash
-build/Winderstat.app/Contents/MacOS/Winderstat --scan ~/Documents          # totals + largest items; compare with `du -sk`
-build/Winderstat.app/Contents/MacOS/Winderstat --render ~/Documents out.png # draws the treemap to a PNG
+build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents          # totals + largest items; compare with `du -sk`
+build/MacDirStat.app/Contents/MacOS/MacDirStat --scan ~/Documents --engine posix   # same, using the simple reference scanner
+build/MacDirStat.app/Contents/MacOS/MacDirStat --bench ~/Documents         # time both scanners, check they agree
+build/MacDirStat.app/Contents/MacOS/MacDirStat --disk ~/Documents --png bar.png   # disk bar numbers (+ image)
+build/MacDirStat.app/Contents/MacOS/MacDirStat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
+```
+
+### Tests
+
+```bash
+swift test                                                         # fixture-based tests (~10 s)
+MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also compare both scanners on real folders
 ```
 
 ## Using the app
 
+- **Scan Macintosh HD** (the big button, or the Scan Folder menu) for the whole startup disk. The **disk bar** at the top always shows the whole disk: your scan, the rest, macOS, system volumes and free space.
+- **Full Disk Access:** without it, macOS hides some folders (Mail, Messages, app data). The orange banner links to the setting. Since the build is ad-hoc signed, the grant likely needs redoing after each rebuild.
 - **Pick a folder:** the **Scan Folder** toolbar menu (quick locations, recent folders, Choose Folder…), ⌘O, or drag a folder onto the window.
 - **Left (list):** everything in the current folder, largest first. Click the chevrons to expand. Double-click a folder to zoom into it.
 - **Right (treemap):** each block is a file, sized by space on disk and colored by type. Hover to identify, click to select (the list jumps to it), double-click to zoom in one level.
 - **Breadcrumb / ⌘↑:** go back up.
 - **Right-click** anything: Reveal in Finder, Copy Path, Zoom In, Scan This Folder Only.
+- **Size by** (toolbar): On Disk (like `du`), Reclaimable (what deleting would actually free, with APFS clones counted once), or File Size (like Finder). Striped blocks share their space with clones.
 - **Status bar:** totals, unreadable folders (click for the list and a Full Disk Access shortcut), hard links, iCloud-only files.
 
 Nothing is ever deleted. Phase 1 is read-only.
@@ -34,7 +47,14 @@ Nothing is ever deleted. Phase 1 is read-only.
 
 | File | What it does |
 |---|---|
-| `Scanner/DirectoryScanner.swift` | Walks folders with `opendir`/`readdir`/`fstatat` on a background thread. Size on disk = `st_blocks × 512`. Hard links counted once, symlinks not followed, other volumes skipped, iCloud placeholders flagged. |
+| `Scanner/DirectoryScanner.swift` | The fast scanner: `getattrlistbulk` (batches of entries with attributes per system call) on a pool of worker threads. Size on disk = allocated bytes, rounded up to 512 like `du`. Symlinks not followed, other volumes and automounts skipped, iCloud placeholders flagged. |
+| `Scanner/POSIXScanner.swift` | The simple single-threaded `readdir` + `fstatat` scanner from Phase 1, kept as the reference the fast one is tested against. |
+| `Scanner/ScanTypes.swift` | Stats, progress, errors. |
+| `Scanner/SharingTracker.swift` | Hard links and APFS clones: counts hard links once (alphabetically-first path), works out **reclaimable** size, reads clone attributes, and handles the compressed-file, resource-fork and read-only-volume quirks. |
+| `Disk/DiskLayout.swift` | Reads APFS container/volume usage (`diskutil apfs list`), purgeable space and snapshots; splits the disk into bar slices that always sum to capacity. |
+| `Disk/Firmlinks.swift` | Maps Data-volume paths to familiar ones (`/System/Volumes/Data/Users` → `/Users`), and the Full Disk Access check. |
+| `Views/DiskBarView.swift` | The disk bar and the Full Disk Access banner. |
+| `Tests/MacDirStatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |
 | `Model/FileNode.swift` | One file/folder in the tree. Children sorted largest first. |
 | `Model/FileCategory.swift` | Extension → category → color. |
 | `Treemap/TreemapLayout.swift` | Squarified treemap layout, hit testing. Items too small to see get lumped into one "many small items" block. |
@@ -45,7 +65,7 @@ Nothing is ever deleted. Phase 1 is read-only.
 
 ## Phase 1 verification (2026-11-21, macOS 27.2, Apple Silicon)
 
-| Folder | Winderstat | `du -sk` | Files | Scan time |
+| Folder | MacDirStat | `du -sk` | Files | Scan time |
 |---|---|---|---|---|
 | `~/Documents/repos` | 159,231,236 KiB | 159,231,236 KiB | 291,951 | 4.0 s |
 | `/Applications` | 15,607,828 KiB | 15,607,828 KiB | 364,030 | 5.6 s |

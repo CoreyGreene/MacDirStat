@@ -21,14 +21,16 @@ struct TreemapTile {
 enum TreemapLayout {
     /// Lays out `root` in `bounds`. Tiles come out parent-before-children, so the last tile
     /// containing a point is the deepest one under it.
-    static func tiles(for root: FileNode, in bounds: CGRect, minTileArea: Double = 12) -> [TreemapTile] {
+    static func tiles(for root: FileNode, in bounds: CGRect, measure: SizeMeasure = .onDisk,
+                      minTileArea: Double = 12) -> [TreemapTile] {
         var out: [TreemapTile] = []
         out.reserveCapacity(8_192)
-        place(root, rect: bounds, depth: 0, minArea: minTileArea, into: &out)
+        place(root, rect: bounds, depth: 0, measure: measure, minArea: minTileArea, into: &out)
         return out
     }
 
-    private static func place(_ node: FileNode, rect: CGRect, depth: Int, minArea: Double, into out: inout [TreemapTile]) {
+    private static func place(_ node: FileNode, rect: CGRect, depth: Int, measure: SizeMeasure, minArea: Double,
+                              into out: inout [TreemapTile]) {
         guard rect.width >= 0.5, rect.height >= 0.5 else { return }
         guard node.isDirectory else {
             out.append(TreemapTile(node: node, rect: rect, depth: depth, kind: .file))
@@ -37,7 +39,7 @@ enum TreemapLayout {
 
         // A 1pt inset per folder level lets the dark background show folder boundaries.
         let inner = depth == 0 ? rect : rect.insetBy(dx: 1, dy: 1)
-        let childTotal = node.children.reduce(Int64(0)) { $0 + $1.allocatedSize }
+        let childTotal = node.children.reduce(Int64(0)) { $0 + $1.size(measure) }
         guard !node.children.isEmpty, childTotal > 0, inner.width >= 3, inner.height >= 3 else {
             out.append(TreemapTile(node: node, rect: rect, depth: depth, kind: .collapsedFolder))
             return
@@ -47,14 +49,15 @@ enum TreemapLayout {
         let area = Double(inner.width * inner.height)
         let scale = area / Double(childTotal)
 
-        // Children are sorted largest first, so everything after the first too-small one is too small too.
+        // Children are sorted by on-disk size, which isn't the same order for other measures, so check them all.
         var items: [(value: Double, node: FileNode?)] = []
         var shownBytes: Int64 = 0
         for child in node.children {
-            let value = Double(child.allocatedSize) * scale
-            if value < minArea { break }
+            let bytes = child.size(measure)
+            let value = Double(bytes) * scale
+            if value < minArea { continue }
             items.append((value, child))
-            shownBytes += child.allocatedSize
+            shownBytes += bytes
         }
         let restCount = node.children.count - items.count
         let restBytes = childTotal - shownBytes
@@ -66,7 +69,7 @@ enum TreemapLayout {
         let rects = squarify(items.map(\.value), in: inner)
         for (item, itemRect) in zip(items, rects) {
             if let child = item.node {
-                place(child, rect: itemRect, depth: depth + 1, minArea: minArea, into: &out)
+                place(child, rect: itemRect, depth: depth + 1, measure: measure, minArea: minArea, into: &out)
             } else {
                 out.append(TreemapTile(node: node, rect: itemRect, depth: depth + 1,
                                        kind: .smallItems(count: restCount, bytes: restBytes)))
@@ -138,13 +141,15 @@ enum TreemapLayout {
 final class TileSet {
     let tiles: [TreemapTile]
     let size: CGSize
+    let measure: SizeMeasure
     private let indexByNode: [ObjectIdentifier: Int]
 
-    static let empty = TileSet(tiles: [], size: .zero)
+    static let empty = TileSet(tiles: [], size: .zero, measure: .onDisk)
 
-    init(tiles: [TreemapTile], size: CGSize) {
+    init(tiles: [TreemapTile], size: CGSize, measure: SizeMeasure) {
         self.tiles = tiles
         self.size = size
+        self.measure = measure
         var index: [ObjectIdentifier: Int] = [:]
         index.reserveCapacity(tiles.count)
         for (i, tile) in tiles.enumerated() {
@@ -154,9 +159,10 @@ final class TileSet {
         indexByNode = index
     }
 
-    convenience init(root: FileNode, size: CGSize) {
-        guard size.width >= 2, size.height >= 2 else { self.init(tiles: [], size: size); return }
-        self.init(tiles: TreemapLayout.tiles(for: root, in: CGRect(origin: .zero, size: size)), size: size)
+    convenience init(root: FileNode, size: CGSize, measure: SizeMeasure = .onDisk) {
+        guard size.width >= 2, size.height >= 2 else { self.init(tiles: [], size: size, measure: measure); return }
+        self.init(tiles: TreemapLayout.tiles(for: root, in: CGRect(origin: .zero, size: size), measure: measure),
+                  size: size, measure: measure)
     }
 
     /// The deepest tile under `point`.

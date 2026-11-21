@@ -6,7 +6,8 @@ struct SidebarView: View {
 
     var body: some View {
         let rows = model.visibleRows()
-        let total = max(model.zoomRoot?.allocatedSize ?? 1, 1)
+        let measure = model.measure
+        let total = max(model.zoomRoot?.size(measure) ?? 1, 1)
         let selectionBinding = Binding<ObjectIdentifier?>(
             get: { model.selection?.id },
             set: { id in model.selection = id.flatMap { id in rows.first { $0.id == id }?.node } }
@@ -27,7 +28,7 @@ struct SidebarView: View {
                 ScrollViewReader { proxy in
                     List(selection: selectionBinding) {
                         ForEach(rows) { row in
-                            OutlineRowView(row: row, total: total,
+                            OutlineRowView(row: row, total: total, measure: measure,
                                            isExpanded: model.expanded.contains(row.node.id)) {
                                 model.toggleExpanded(row.node)
                             }
@@ -73,12 +74,13 @@ private struct SidebarHeader: View {
 struct OutlineRowView: View {
     let row: OutlineRow
     let total: Int64
+    let measure: SizeMeasure
     let isExpanded: Bool
     let toggle: () -> Void
 
     var body: some View {
         let node = row.node
-        let fraction = Double(node.allocatedSize) / Double(total)
+        let fraction = Double(node.size(measure)) / Double(total)
 
         HStack(spacing: 6) {
             Color.clear.frame(width: CGFloat(row.depth) * 14, height: 1)
@@ -112,6 +114,9 @@ struct OutlineRowView: View {
             }
             if node.isHardLinkDuplicate {
                 Image(systemName: "link").foregroundStyle(.secondary).help("Hard link: its space is counted elsewhere")
+            } else if node.sharesBlocks, node.reclaimableSize < node.allocatedSize {
+                Image(systemName: "square.on.square.dashed").foregroundStyle(.secondary)
+                    .help("Shares blocks with clones or hard links. Deleting it frees \(formatBytes(node.reclaimableSize)).")
             }
 
             Spacer(minLength: 8)
@@ -122,7 +127,7 @@ struct OutlineRowView: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 52, alignment: .trailing)
-            Text(formatBytes(node.allocatedSize))
+            Text(formatBytes(node.size(measure)))
                 .monospacedDigit()
                 .frame(width: 76, alignment: .trailing)
         }
@@ -131,7 +136,14 @@ struct OutlineRowView: View {
     }
 
     private func helpText(for node: FileNode) -> String {
-        var lines = [node.path, "On disk: \(formatBytes(node.allocatedSize))", "Logical size: \(formatBytes(node.logicalSize))"]
+        var lines = [node.friendlyPath,
+                     "On disk: \(formatBytes(node.allocatedSize))",
+                     "Reclaimable: \(formatBytes(node.reclaimableSize))",
+                     "File size: \(formatBytes(node.logicalSize))"]
+        if node.reclaimableSize < node.allocatedSize {
+            lines.append("\(formatBytes(node.allocatedSize - node.reclaimableSize)) is shared with clones or hard links elsewhere,")
+            lines.append("so deleting this frees only the reclaimable part.")
+        }
         if node.isDirectory { lines.append("\(node.fileCount.formatted()) files") }
         return lines.joined(separator: "\n")
     }

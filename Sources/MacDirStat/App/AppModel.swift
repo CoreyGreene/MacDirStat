@@ -31,20 +31,37 @@ final class AppModel {
     private(set) var zoomRoot: FileNode?
     var selection: FileNode?
     private(set) var expanded: Set<ObjectIdentifier> = []
+    /// Which size the list and treemap show.
+    var measure: SizeMeasure = .onDisk {
+        didSet { UserDefaults.standard.set(measure.rawValue, forKey: "sizeMeasure") }
+    }
     /// Bumped when the treemap selects something the sidebar should scroll to.
     private(set) var revealToken = 0
 
     private(set) var recents: [URL] = []
+
+    // Disk-wide state
+    private(set) var diskSummary: DiskSummary?
+    private(set) var hasFullDiskAccess = FullDiskAccess.isGranted()
+    var fullDiskAccessBannerDismissed = false
+
+    /// True when the current scan covers the whole Data volume ("Macintosh HD").
+    var isWholeDiskScan: Bool { scannedURL.map { Firmlinks.isDataVolumeRoot($0.path) } ?? false }
+    /// True when the current scan is on the startup disk's Data volume (so it fits in the disk bar).
+    private(set) var scanIsOnDataVolume = false
     @ObservationIgnored private var activeProgress: ScanProgress?
     @ObservationIgnored private let recentsKey = "recentFolders"
 
     init() {
         recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).map { URL(fileURLWithPath: $0) }
+        refreshDisk()
+        measure = UserDefaults.standard.string(forKey: "sizeMeasure").flatMap(SizeMeasure.init(rawValue:)) ?? .onDisk
     }
 
     let quickLocations: [QuickLocation] = {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let candidates = [
+            QuickLocation(name: "Macintosh HD", symbol: "internaldrive", url: URL(fileURLWithPath: DiskLayout.dataVolumePath)),
             QuickLocation(name: "Home", symbol: "house", url: home),
             QuickLocation(name: "Desktop", symbol: "menubar.dock.rectangle", url: home.appending(path: "Desktop")),
             QuickLocation(name: "Documents", symbol: "doc", url: home.appending(path: "Documents")),
@@ -65,8 +82,10 @@ final class AppModel {
         activeProgress = progress
 
         var isDirectory: ObjCBool = false
-        let target = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+        var target = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
             ? url.deletingLastPathComponent() : url
+        // "/" is the sealed system volume; the files people mean live on the Data volume.
+        if target.path == "/" { target = URL(fileURLWithPath: DiskLayout.dataVolumePath) }
 
         scannedURL = target
         scanRoot = nil
@@ -99,6 +118,9 @@ final class AppModel {
                 self.scanRoot = root
                 self.zoomRoot = root
                 self.stats = stats
+                self.scanIsOnDataVolume = DiskLayout.device(for: path) == DiskLayout.device(for: DiskLayout.dataVolumePath)
+                self.refreshDisk()
+                self.hasFullDiskAccess = FullDiskAccess.isGranted()
             } catch ScanError.cancelled {
                 // Superseded or cancelled by the user.
             } catch {
@@ -180,17 +202,22 @@ final class AppModel {
         if expanded.contains(node.id) { expanded.remove(node.id) } else { expanded.insert(node.id) }
     }
 
-    /// The sidebar's rows: the zoomed folder's contents, plus the contents of any expanded folders.
+    /// The sidebar's rows: the zoomed folder's contents, plus the contents of any expanded folders,
+    /// largest first by the current measure.
     func visibleRows() -> [OutlineRow] {
         guard let zoomRoot else { return [] }
+        let measure = measure
+        func ordered(_ children: [FileNode]) -> [FileNode] {
+            measure == .onDisk ? children : children.sorted { $0.size(measure) > $1.size(measure) }
+        }
         var rows: [OutlineRow] = []
         func add(_ node: FileNode, depth: Int) {
             rows.append(OutlineRow(node: node, depth: depth))
             if node.isDirectory, expanded.contains(node.id) {
-                for child in node.children { add(child, depth: depth + 1) }
+                for child in ordered(node.children) { add(child, depth: depth + 1) }
             }
         }
-        for child in zoomRoot.children { add(child, depth: 0) }
+        for child in ordered(zoomRoot.children) { add(child, depth: 0) }
         return rows
     }
 
@@ -202,12 +229,43 @@ final class AppModel {
 
     func copyPath(_ node: FileNode) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(node.path, forType: .string)
+        NSPasteboard.general.setString(node.friendlyPath, forType: .string)
+    }
+
+    // MARK: Disk & permissions
+
+    func refreshDisk() {
+        Task.detached(priority: .utility) {
+            let summary = DiskLayout.load()
+            await MainActor.run { self.diskSummary = summary }
+        }
+    }
+
+    func diskSegments() -> [DiskSegment] {
+        guard let diskSummary else { return [] }
+        let scanned = scanIsOnDataVolume ? scanRoot?.reclaimableSize : nil
+        return DiskBarModel.segments(for: diskSummary, scannedBytes: scanned,
+                                     scanName: scanRoot?.displayName ?? "",
+                                     wholeVolume: isWholeDiskScan,
+                                     unreadableFolders: stats?.unreadablePaths.count ?? 0)
     }
 
     func openFullDiskAccessSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-            NSWorkspace.shared.open(url)
+        FullDiskAccess.openSettings()
+    }
+
+    func recheckFullDiskAccess() {
+        hasFullDiskAccess = FullDiskAccess.isGranted()
+    }
+
+    /// macOS often applies a new Full Disk Access grant only after the app restarts.
+    func relaunch() {
+        let bundle = Bundle.main.bundleURL
+        guard bundle.pathExtension == "app" else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: bundle, configuration: configuration) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }
 }

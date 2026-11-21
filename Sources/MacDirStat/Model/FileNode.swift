@@ -14,12 +14,28 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     var allocatedSize: Int64 = 0
     /// Bytes the file claims to be (st_size), summed for folders. Matches Finder's "size".
     var logicalSize: Int64 = 0
+    /// Bytes deleting this would actually free: excludes blocks shared with clones or hard links
+    /// elsewhere. See `SharingTracker`. Always ≤ `allocatedSize`.
+    var reclaimableSize: Int64 = 0
     /// Number of files at or below this node.
     var fileCount: Int = 0
+    /// Last modified / last accessed, in seconds since 1970 (this item only, not aggregated).
+    var modified: Int64 = 0
+    var accessed: Int64 = 0
 
     var unreadable = false
     var isCloudPlaceholder = false
     var isHardLinkDuplicate = false
+    /// Shares blocks with other files (APFS clone or hard link).
+    var sharesBlocks = false
+
+    func size(_ measure: SizeMeasure) -> Int64 {
+        switch measure {
+        case .onDisk: allocatedSize
+        case .reclaimable: reclaimableSize
+        case .logical: logicalSize
+        }
+    }
 
     init(name: String, kind: Kind) {
         self.name = name
@@ -40,8 +56,14 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     var displayName: String {
-        parent == nil ? ((name as NSString).lastPathComponent.isEmpty ? name : (name as NSString).lastPathComponent) : name
+        guard parent == nil else { return name }
+        if Firmlinks.isDataVolumeRoot(name) { return "Macintosh HD" }
+        let last = (name as NSString).lastPathComponent
+        return last.isEmpty ? name : last
     }
+
+    /// The path as users know it: Data-volume paths shown at their firmlinked location (/Users/…).
+    var friendlyPath: String { Firmlinks.shared.displayPath(path) }
 
     var fileExtension: String {
         isDirectory ? "" : (name as NSString).pathExtension.lowercased()
@@ -70,6 +92,32 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
             current = node.parent
         }
         return false
+    }
+}
+
+/// Which size the list and treemap show.
+enum SizeMeasure: String, CaseIterable, Identifiable {
+    case onDisk, reclaimable, logical
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .onDisk: "On Disk"
+        case .reclaimable: "Reclaimable"
+        case .logical: "File Size"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .onDisk:
+            "Space used on disk, the same number `du` reports. APFS clones are counted in full for every copy."
+        case .reclaimable:
+            "Space you'd actually get back by deleting it. Blocks shared with clones or hard links elsewhere aren't counted."
+        case .logical:
+            "The size files report (like Finder's \"size\"). Can be larger than on-disk for compressed, sparse or iCloud-only files."
+        }
     }
 }
 
