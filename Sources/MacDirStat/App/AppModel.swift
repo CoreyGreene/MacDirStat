@@ -39,8 +39,10 @@ final class AppModel {
     var quickLookURL: URL?
     private(set) var expanded: Set<ObjectIdentifier> = []
     /// Which size the list and treemap show.
-    var measure: SizeMeasure = .onDisk {
-        didSet { UserDefaults.standard.set(measure.rawValue, forKey: "sizeMeasure") }
+    /// Reclaimable by default: the app is for deciding what to delete. (The key changed when the default did,
+    /// so an earlier saved "On Disk" choice doesn't stick.)
+    var measure: SizeMeasure = .reclaimable {
+        didSet { UserDefaults.standard.set(measure.rawValue, forKey: Self.measureKey) }
     }
     /// Bumped when the treemap selects something the sidebar should scroll to.
     private(set) var revealToken = 0
@@ -104,10 +106,12 @@ final class AppModel {
     @ObservationIgnored private var activeProgress: ScanProgress?
     @ObservationIgnored private let recentsKey = "recentFolders"
 
+    private static let measureKey = "sizeMeasure.v2"
+
     init() {
         recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).map { URL(fileURLWithPath: $0) }
         refreshDisk()
-        measure = UserDefaults.standard.string(forKey: "sizeMeasure").flatMap(SizeMeasure.init(rawValue:)) ?? .onDisk
+        measure = UserDefaults.standard.string(forKey: Self.measureKey).flatMap(SizeMeasure.init(rawValue:)) ?? .reclaimable
     }
 
     let quickLocations: [QuickLocation] = {

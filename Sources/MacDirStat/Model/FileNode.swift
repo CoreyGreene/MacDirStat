@@ -134,7 +134,7 @@ extension SnapshotEntry {
 
 /// Which size the list and treemap show.
 enum SizeMeasure: String, CaseIterable, Identifiable {
-    case onDisk, reclaimable, logical
+    case reclaimable, onDisk, logical // Reclaimable first: it's the default and what cleanup decisions need
 
     var id: String { rawValue }
 
@@ -149,9 +149,9 @@ enum SizeMeasure: String, CaseIterable, Identifiable {
     var explanation: String {
         switch self {
         case .onDisk:
-            "Space used on disk, the same number `du` reports. APFS clones are counted in full for every copy."
+            "Space used on disk, the same number Finder's Get Info and `du` report. APFS clones are counted in full for every copy, so folders of copies look bigger than they really are."
         case .reclaimable:
-            "Space you'd actually get back by deleting it. Blocks shared with clones or hard links elsewhere aren't counted."
+            "Space you'd actually get back by deleting it. Clones and hard links are counted once, and blocks shared with copies elsewhere aren't counted."
         case .logical:
             "The size files report (like Finder's \"size\"). Can be larger than on-disk for compressed, sparse or iCloud-only files."
         }

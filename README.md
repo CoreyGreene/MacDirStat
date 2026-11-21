@@ -43,7 +43,7 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 - **Right (treemap):** each block is a file, sized by space on disk and colored by type. Hover to identify, click to select (the list jumps to it), double-click to zoom in one level.
 - **Breadcrumb / ⌘↑:** go back up.
 - **Right-click** anything: Reveal in Finder, Copy Path, Zoom In, Scan This Folder Only.
-- **Size by** (toolbar): On Disk (like `du`), Reclaimable (what deleting would actually free, with APFS clones counted once), or File Size (like Finder). Striped blocks share their space with clones.
+- **Size by** (toolbar): Reclaimable (the default: what deleting would actually free, with APFS clones and hard links counted once), On Disk (like Finder's Get Info and `du`, which count every clone in full), or File Size. Striped blocks share their space with clones.
 - **Status bar:** totals, unreadable folders (click for the list and a Full Disk Access shortcut), hard links, iCloud-only files.
 
 - **Move to Trash…** (right-click, or ⌘⌫ on the selection): a confirmation sheet lists what goes, warns about risky spots (`~/Library`, iCloud Drive, git repos, apps, recent changes), refuses system and standard folders, and shows how much emptying the Trash would actually free. Nothing is ever deleted permanently; MacDirStat only moves things to the Trash.

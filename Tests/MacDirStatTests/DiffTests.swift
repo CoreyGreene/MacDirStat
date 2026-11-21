@@ -160,6 +160,10 @@ struct ComparisonModelTests {
         let (after, afterStats) = try DirectoryScanner().scan(path: fixture.root.path)
         let model = AppModel()
         model.historyStoreOverride = store
+        // The fixture's big.bin has a clone, so deleting it frees nothing: it only shows up in on-disk sizes.
+        let previous = model.measure
+        model.measure = .onDisk
+        defer { model.measure = previous }
         model.adopt(root: after, stats: afterStats)
         await model.compare(with: baseline)?.value
 
