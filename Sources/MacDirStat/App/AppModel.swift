@@ -78,6 +78,10 @@ final class AppModel {
     private(set) var comparison: Comparison?
     private(set) var isComparing = false
     var colorMode: ColorMode = .type
+    /// WinDirStat-style cushion shading in the treemap (on by default).
+    var cushionShading = UserDefaults.standard.object(forKey: "cushionShading") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(cushionShading, forKey: "cushionShading") }
+    }
     enum SidebarTab: String { case files, changes, untouched }
     var sidebarTab: SidebarTab = .files
     var untouchedFilter = UntouchedFilter()

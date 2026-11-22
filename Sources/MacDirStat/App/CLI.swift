@@ -230,7 +230,7 @@ enum CLI {
 
     @MainActor
     static func render(_ rawPath: String, to output: String, measure: SizeMeasure = .onDisk, color: ColorMode = .type,
-                       size: CGSize = CGSize(width: 1400, height: 900)) {
+                       flat: Bool = false, size: CGSize = CGSize(width: 1400, height: 900)) {
         let path = (rawPath as NSString).expandingTildeInPath
         do {
             let (root, _) = try DirectoryScanner().scan(path: path)
@@ -238,7 +238,8 @@ enum CLI {
             let tileSet = TileSet(root: root, size: size, measure: measure, style: TileStyle(mode: color))
             let layoutTime = Date().timeIntervalSince(start)
 
-            let view = TreemapBaseLayer(tileSet: tileSet, asynchronous: false)
+            let cushions = flat ? nil : CushionRenderer.render(tileSet, scale: 2)
+            let view = TreemapBaseLayer(tileSet: tileSet, cushions: cushions, asynchronous: false)
                 .frame(width: size.width, height: size.height)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 2

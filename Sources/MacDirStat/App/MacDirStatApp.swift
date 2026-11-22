@@ -57,7 +57,8 @@ enum Main {
             let measure = args.firstIndex(of: "--measure").flatMap { $0 + 1 < args.count ? SizeMeasure(rawValue: args[$0 + 1]) : nil }
             let color = args.firstIndex(of: "--color").flatMap { $0 + 1 < args.count ? ColorMode(rawValue: args[$0 + 1]) : nil }
             MainActor.assumeIsolated {
-                CLI.render(args[i + 1], to: args[i + 2], measure: measure ?? .onDisk, color: color ?? .type)
+                CLI.render(args[i + 1], to: args[i + 2], measure: measure ?? .reclaimable, color: color ?? .type,
+                           flat: args.contains("--flat"))
             }
             exit(0)
         }
@@ -97,6 +98,10 @@ struct MacDirStatApp: App {
                 Button("Open") { if let node = model.selection { model.open(file: node) } }
                     .keyboardShortcut(.downArrow, modifiers: .command)
                     .disabled(model.selection == nil)
+            }
+            CommandGroup(after: .toolbar) {
+                Toggle("Cushion Shading", isOn: $model.cushionShading)
+                    .keyboardShortcut("c", modifiers: [.command, .option])
             }
             CommandMenu("Go") {
                 Button("Enclosing Folder") { model.zoomOut() }

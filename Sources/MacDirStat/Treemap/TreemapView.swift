@@ -3,16 +3,22 @@ import SwiftUI
 /// Draws the tiles. Equatable on the tile set's identity so hover/selection changes don't redraw it.
 struct TreemapBaseLayer: View, Equatable {
     let tileSet: TileSet
+    /// Cushion-shaded bitmap of `tileSet`, when cushion shading is on and it has been rendered.
+    var cushions: CGImage?
     var asynchronous = true
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.tileSet === rhs.tileSet }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.tileSet === rhs.tileSet && lhs.cushions === rhs.cushions }
 
     static let background = Color(white: 0.10)
     static let collapsedFolderColor = Color(white: 0.52)
     static let smallItemsColor = Color(white: 0.36)
 
     var body: some View {
-        Canvas(rendersAsynchronously: asynchronous) { context, _ in
+        Canvas(rendersAsynchronously: asynchronous) { context, size in
+            if let cushions {
+                drawOverCushions(cushions, size: size, in: &context)
+                return
+            }
             for (index, tile) in tileSet.tiles.enumerated() {
                 defer {
                     if let dimmed = tileSet.dimmed, dimmed[index] {
@@ -49,6 +55,23 @@ struct TreemapBaseLayer: View, Equatable {
             }
         }
         .background(Self.background)
+    }
+
+    /// The cushion bitmap, then the marks it doesn't include: stripes for shared and iCloud-only files, and dimming.
+    private func drawOverCushions(_ image: CGImage, size: CGSize, in context: inout GraphicsContext) {
+        context.draw(Image(decorative: image, scale: 1), in: CGRect(origin: .zero, size: size))
+        for (index, tile) in tileSet.tiles.enumerated() {
+            if tileSet.customColors == nil, case .file = tile.kind {
+                if tile.node.isCloudPlaceholder {
+                    hatch(tile.rect, .white.opacity(0.45), in: &context)
+                } else if tile.node.sharesBlocks, tile.node.reclaimableSize * 2 < tile.node.allocatedSize {
+                    hatch(tile.rect, .black.opacity(0.35), in: &context)
+                }
+            }
+            if let dimmed = tileSet.dimmed, dimmed[index] {
+                context.fill(Path(tile.rect), with: .color(.black.opacity(0.72)))
+            }
+        }
     }
 
     /// Diagonal stripes: shared blocks (clones / hard links), or iCloud-only when dimmed.
@@ -101,6 +124,8 @@ struct TreemapOverlay: View {
 struct TreemapView: View {
     @Environment(AppModel.self) private var model
     @State private var tileSet = TileSet.empty
+    @State private var cushions: CGImage?
+    @Environment(\.displayScale) private var displayScale
     @State private var hoverTile: TreemapTile?
 
     private struct LayoutKey: Equatable {
@@ -111,6 +136,8 @@ struct TreemapView: View {
         let colorMode: ColorMode
         let comparison: UUID?
         let untouched: UntouchedFilter?
+        let cushions: Bool
+        let scale: CGFloat
     }
 
     private func style() -> TileStyle {
@@ -125,7 +152,7 @@ struct TreemapView: View {
         VStack(spacing: 0) {
             GeometryReader { geometry in
                 ZStack {
-                    TreemapBaseLayer(tileSet: tileSet).equatable()
+                    TreemapBaseLayer(tileSet: tileSet, cushions: cushions).equatable()
                     TreemapOverlay(hover: hoverTile?.rect,
                                    selection: model.selectedNodes.compactMap { tileSet.rect(for: $0) })
                         .allowsHitTesting(false)
@@ -158,13 +185,25 @@ struct TreemapView: View {
                 .task(id: LayoutKey(size: geometry.size, root: model.zoomRoot?.id, measure: model.measure,
                                     treeVersion: model.treeVersion, colorMode: model.colorMode,
                                     comparison: model.comparison?.id,
-                                    untouched: model.sidebarTab == .untouched ? model.untouchedFilter : nil)) {
+                                    untouched: model.sidebarTab == .untouched ? model.untouchedFilter : nil,
+                                    cushions: model.cushionShading, scale: displayScale)) {
                     hoverTile = nil
-                    if let root = model.zoomRoot {
-                        tileSet = TileSet(root: root, size: geometry.size, measure: model.measure, style: style())
-                    } else {
-                        tileSet = .empty
+                    let next = model.zoomRoot.map {
+                        TileSet(root: $0, size: geometry.size, measure: model.measure, style: style())
+                    } ?? .empty
+                    guard model.cushionShading else {
+                        cushions = nil
+                        tileSet = next
+                        return
                     }
+                    // Render off the main thread; keep showing the previous picture until it's ready.
+                    let scale = displayScale
+                    let image = await Task.detached(priority: .userInitiated) {
+                        CushionRenderer.render(next, scale: scale)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    cushions = image
+                    tileSet = next
                 }
             }
             HoverInfoBar(tile: hoverTile, total: model.zoomRoot?.size(model.measure) ?? 0, measure: model.measure,

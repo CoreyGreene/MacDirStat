@@ -24,7 +24,7 @@ build/MacDirStat.app/Contents/MacOS/MacDirStat --history ~/Documents        # li
 build/MacDirStat.app/Contents/MacOS/MacDirStat --compare ~/Documents --png growth.png   # what changed since the last snapshot
 build/MacDirStat.app/Contents/MacOS/MacDirStat --untouched ~ --months 6     # big items unused for 6+ months
 build/MacDirStat.app/Contents/MacOS/MacDirStat --known ~                    # what the built-in guide recognizes
-build/MacDirStat.app/Contents/MacOS/MacDirStat --render ~/Documents out.png [--measure reclaimable] # draws the treemap to a PNG
+build/MacDirStat.app/Contents/MacOS/MacDirStat --render ~/Documents out.png [--measure onDisk] [--flat] # draws the treemap to a PNG (cushions unless --flat)
 ```
 
 ### Tests
@@ -43,6 +43,7 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 - **Right (treemap):** each block is a file, sized by space on disk and colored by type. Hover to identify, click to select (the list jumps to it), double-click to zoom in one level.
 - **Breadcrumb / ⌘↑:** go back up.
 - **Right-click** anything: Reveal in Finder, Copy Path, Zoom In, Scan This Folder Only.
+- **Cushions** (toolbar, ⌥⌘C): WinDirStat-style shading. Each block is lit like a pillow and folders show as bigger bumps. On by default.
 - **Size by** (toolbar): Reclaimable (the default: what deleting would actually free, with APFS clones and hard links counted once), On Disk (like Finder's Get Info and `du`, which count every clone in full), or File Size. Striped blocks share their space with clones.
 - **Status bar:** totals, unreadable folders (click for the list and a Full Disk Access shortcut), hard links, iCloud-only files.
 
@@ -78,6 +79,7 @@ MACDIRSTAT_COMPARE="/Applications:~/Library" swift test --filter Real   # also c
 | `Views/UntouchedView.swift` | The Big & Untouched tab. |
 | `Knowledge/KnowledgeBase.swift` | The built-in guide: known paths, safety levels, how to clear them; path pattern matching. |
 | `Views/InspectorView.swift` | The Info inspector, the guide's card, the shared-space card, and list badges. |
+| `Treemap/Cushions.swift` | WinDirStat-style cushion shading, rendered per pixel off the main thread. |
 | `Model/SharingSummary.swift` | What a file shares with clones or hard links, and what deleting frees. |
 | `Views/HistoryPanel.swift` | The History panel under the list. |
 | `Tests/MacDirStatTests/` | Fixture builder (every tricky file type) and tests, including the opt-in real-folder comparison. |

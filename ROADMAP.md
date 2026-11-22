@@ -191,6 +191,7 @@ Decisions marked **🧭 You decide** are ones I'll bring to you, not make on my 
 - [x] Patterns support `~`, `*`, globs (`*.photoslibrary`) and `**`; the most specific match wins (exact names beat globs). Items inside a known folder say so ("Inside: Xcode build data").
 - [x] **Info inspector** (⌘I or toolbar): sizes, dates (apps: when last opened), and the guide's card with safety badge, explanation, how to clear, and a Copy button for the command. MacDirStat never runs commands itself.
 - [x] **Shared space** card in the inspector: for an APFS clone or hard link, the other copies/names in the scan (click to select), how many are outside it, and what deleting just this vs all of them frees. Edited clones and folders explain why On Disk and Reclaimable differ. **Reclaimable** is now the default size.
+- [x] **Cushion shading** (toolbar toggle, ⌥⌘C, on by default): per-pixel cushion treemap (van Wijk & van de Wetering) like WinDirStat, rendered off the main thread. `--render --flat` draws the old look.
 - [x] **Safety badges** on known items in the list (status colors, always with icon + label/tooltip).
 - [x] **Trash sheet:** "don't delete here" and "slow to get back" add warnings you must acknowledge; safe items get a green note.
 - [x] CLI: `--known <folder> [--min bytes]`.

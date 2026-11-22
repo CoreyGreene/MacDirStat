@@ -81,6 +81,14 @@ struct ContentView: View {
                 .pickerStyle(.segmented)
                 .help("Color blocks by file type, by age (last modified), by when they were last used, or by growth while comparing scans")
             }
+            ToolbarItem {
+                @Bindable var model = model
+                Toggle(isOn: $model.cushionShading) {
+                    Label("Cushions", systemImage: "circle.lefthalf.filled")
+                }
+                .toggleStyle(.button)
+                .help("Cushion shading: light each block like a pillow, WinDirStat style, so folders show as bumps (⌥⌘C)")
+            }
             ToolbarItemGroup {
                 Button {
                     showInspector.toggle()

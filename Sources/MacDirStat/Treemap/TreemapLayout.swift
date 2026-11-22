@@ -139,7 +139,7 @@ enum TreemapLayout {
 }
 
 /// A laid-out treemap plus lookups for hit testing and highlighting.
-final class TileSet {
+final class TileSet: @unchecked Sendable { // immutable after init
     let tiles: [TreemapTile]
     let size: CGSize
     let measure: SizeMeasure
