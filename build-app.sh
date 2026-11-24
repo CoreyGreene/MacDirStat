@@ -2,6 +2,7 @@
 # Builds MacDirStat.app into ./build and (optionally) opens it.
 #   ./build-app.sh          build release + bundle
 #   ./build-app.sh --open   build, bundle, then launch
+#   ./build-app.sh --install  build, copy to /Applications, and put a shortcut on the Desktop
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -13,6 +14,16 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MacDirStat"
 
+# App icon: Resources/AppIcon.png (drawn by scripts/make-icon.swift) → every size macOS wants → AppIcon.icns.
+ICONSET="$(mktemp -d)/AppIcon.iconset"
+mkdir -p "$ICONSET"
+for px in 16 32 128 256 512; do
+    sips -z $px $px Resources/AppIcon.png --out "$ICONSET/icon_${px}x${px}.png" >/dev/null
+    sips -z $((px * 2)) $((px * 2)) Resources/AppIcon.png --out "$ICONSET/icon_${px}x${px}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$(dirname "$ICONSET")"
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +33,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDisplayName</key><string>MacDirStat</string>
     <key>CFBundleIdentifier</key><string>local.macdirstat</string>
     <key>CFBundleExecutable</key><string>MacDirStat</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>CFBundleVersion</key><string>1</string>
@@ -43,4 +55,14 @@ echo "Built $APP"
 
 if [[ "${1:-}" == "--open" ]]; then
     open "$APP"
+fi
+
+if [[ "${1:-}" == "--install" ]]; then
+    # /Applications keeps a stable path (Spotlight, Launchpad, Full Disk Access) while ./build gets rebuilt.
+    ditto "$APP" /Applications/MacDirStat.app
+    ln -sfn /Applications/MacDirStat.app "$HOME/Desktop/MacDirStat"
+    # Tell Finder and the Dock the icon changed.
+    touch /Applications/MacDirStat.app
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/MacDirStat.app
+    echo "Installed /Applications/MacDirStat.app, shortcut on the Desktop"
 fi

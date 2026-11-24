@@ -10,6 +10,16 @@ A native macOS disk-usage treemap, in the spirit of WinDirStat. Personal project
 
 That builds `build/MacDirStat.app` (release, ad-hoc signed) and launches it. For a quick debug run without bundling: `swift run`.
 
+To install it like a normal app:
+
+```bash
+./build-app.sh --install
+```
+
+That copies it to `/Applications/MacDirStat.app` and puts a `MacDirStat` shortcut on the Desktop. Run it again after changes to update the installed copy. Full Disk Access is granted per copy, so grant it to the `/Applications` one.
+
+The icon is `Resources/AppIcon.png`, drawn by `swift scripts/make-icon.swift Resources/AppIcon.png`; the build turns it into `AppIcon.icns`.
+
 ### Command-line checks
 
 The same binary has two headless modes, useful for checking numbers without the UI:
